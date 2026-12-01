@@ -205,3 +205,35 @@ def test_odd_metadata_does_not_break_the_build(tmp_path):
     assert record['age'] == '2 cohorts'
     assert record['resolutions'][0]['zooms'] is None
     assert record['resolutions'][0]['label'] == 'res-01'
+
+
+def test_species_whitespace_is_normalized():
+    from tfgallery.index import _species
+
+    assert _species('Homo  sapiens ') == ('Homo sapiens', 'Human')
+    assert _species(['Saimiri sciureus', ' ']) == ('Saimiri sciureus', 'Squirrel monkey')
+
+
+def test_partial_s3_listing_is_not_trusted(skeleton, monkeypatch):
+    """A listing that fails halfway must not mark the remaining files as missing."""
+    import http.client
+    import io
+    import urllib.request
+
+    from tfgallery.sources import SkeletonSource
+
+    page = (
+        '<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">'
+        '<IsTruncated>true</IsTruncated><NextContinuationToken>t</NextContinuationToken>'
+        '<Contents><Key>tpl-Foo/tpl-Foo_res-01_T1w.nii.gz</Key><Size>10</Size>'
+        '<ETag>"e"</ETag></Contents></ListBucketResult>'
+    )
+
+    def fake_urlopen(request, timeout=None):
+        if 'continuation-token' in request.full_url:
+            raise http.client.IncompleteRead(b'')
+        return io.BytesIO(page.encode())
+
+    monkeypatch.setattr(urllib.request, 'urlopen', fake_urlopen)
+    templates = {t.id: t for t in SkeletonSource(skeleton).templates()}
+    assert templates['Foo'].available is None  # unknown, not "only one file"

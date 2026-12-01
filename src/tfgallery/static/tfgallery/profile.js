@@ -143,6 +143,14 @@ async function loadDefault() {
   await show(files);
 }
 
+/** Keep the selectors on the variant shown (unless a newer switch is still pending). */
+function syncVariantSelects() {
+  const variants = new Set((state.data.default?.variants || []).map((v) => v.path));
+  const shown = state.viewer.layers.find((l) => l.file && variants.has(l.file.path));
+  const wanted = state.viewer.wantedVariant;
+  if (shown && (!wanted || wanted === shown.file.path)) selectVariant(shown.file);
+}
+
 /** Reflect a loaded variant in the resolution/cohort selectors. */
 function selectVariant(file) {
   for (const key of ['res', 'cohort']) {
@@ -196,6 +204,7 @@ function onViewerEvent(type, payload) {
   if (type === 'layers') {
     renderLayers();
     markLoaded();
+    syncVariantSelects();
   }
   if (type === 'location') renderReadout(payload);
   if (type === 'state') syncToolbar();
@@ -252,6 +261,20 @@ function renderReadout(location) {
 
 function renderLayers() {
   const list = root.querySelector('.tfg-layers__list');
+  const focused = list.contains(document.activeElement) ? document.activeElement.dataset : null;
+  const focusIndex = focused ? state.viewer.layers.findIndex((l) => String(l.uid) === focused.uid) : -1;
+  buildLayers(list);
+  if (!focused) return;
+  // Put the keyboard focus back where it was (or on a neighbouring layer after a removal)
+  const key = focused.act ? `[data-act="${focused.act}"]` : `[data-ctl="${focused.ctl}"]`;
+  const same = list.querySelector(`[data-uid="${focused.uid}"]${key}:not(:disabled)`)
+    || list.querySelector(`li[data-uid="${focused.uid}"] button:not(:disabled), li[data-uid="${focused.uid}"] input`);
+  const items = list.querySelectorAll('li');
+  const neighbour = items[Math.min(Math.max(focusIndex, 0), items.length - 1)];
+  (same || neighbour?.querySelector('button, input, select') || root.querySelector('.tfg-layers .tfg-h3'))?.focus();
+}
+
+function buildLayers(list) {
   const layers = state.viewer.layers;
   const volumes = layers.filter((l) => l.kind === 'volume');
   list.replaceChildren(...layers.map((layer) => {
@@ -281,12 +304,14 @@ function renderLayers() {
     const tools = [];
     if (layer.kind === 'volume' && volumes.length > 1) {
       tools.push(el('button', { type: 'button', class: 'tfg-icon', title: 'Move down (towards the background)',
-        disabled: index === 0, dataset: { uid: layer.uid, act: 'down' } }, '↓'));
+        'aria-label': `Move ${name} down`, disabled: index === 0,
+        dataset: { uid: layer.uid, act: 'down' } }, '↓'));
       tools.push(el('button', { type: 'button', class: 'tfg-icon', title: 'Move up (on top)',
-        disabled: index === volumes.length - 1, dataset: { uid: layer.uid, act: 'up' } }, '↑'));
+        'aria-label': `Move ${name} up`, disabled: index === volumes.length - 1,
+        dataset: { uid: layer.uid, act: 'up' } }, '↑'));
     }
     tools.push(el('button', { type: 'button', class: 'tfg-icon', title: 'Remove this layer',
-      dataset: { uid: layer.uid, act: 'remove' } }, '✕'));
+      'aria-label': `Remove ${name}`, dataset: { uid: layer.uid, act: 'remove' } }, '✕'));
     const role = layer.kind === 'volume' ? (index === 0 ? 'background' : layer.colormap === 'labels' ? 'labels' : 'overlay')
       : layer.kind === 'mesh' ? 'surface' : 'surface data';
     return el('li', { class: `tfg-layer tfg-layer--${layer.kind}`, dataset: { uid: layer.uid } },
@@ -527,9 +552,9 @@ function fileRow(file) {
   el('span', { class: 'tfg-file__size' }, filesize(file.size)),
   el('span', { class: 'tfg-file__actions' },
     viewable ? el('button', { type: 'button', class: 'tfg-icon tfg-icon--add', title: 'Add to the viewer',
-      dataset: { add: file.path } }, '+') : null,
+      'aria-label': `Add ${displayName(file)} to the viewer`, dataset: { add: file.path } }, '+') : null,
     previews.map(([label, path]) => el('button', { type: 'button', class: 'tfg-tag',
-      title: `Preview ${path}`, dataset: { preview: path } }, label)),
+      title: `Preview ${path}`, 'aria-label': `Preview ${path}`, dataset: { preview: path } }, label)),
     snippetButton(file)));
 }
 
@@ -539,6 +564,7 @@ function snippetButton(file) {
   const note = approximate ? '  # may also return similar files: the client cannot select this one by name' : '';
   return el('button', { type: 'button', class: `tfg-tag${approximate ? ' tfg-tag--warn' : ''}`,
     title: `Copy: ${file.snippet}${approximate ? ' (approximate)' : ''}`,
+    'aria-label': `Copy the Python snippet for ${displayName(file)}`,
     dataset: { copy: `from templateflow import api as tflow\n${file.snippet}${note}` } }, 'py');
 }
 
@@ -684,7 +710,10 @@ function wireOverview() {
 
 // --- Previews of text files ----------------------------------------------------------
 
+let previewToken = 0;
+
 async function openPreview(path) {
+  const token = ++previewToken;
   const dialog = document.getElementById('tfg-preview');
   const body = dialog.querySelector('.tfg-preview__body');
   dialog.querySelector('.tfg-dialog__title').textContent = path;
@@ -699,6 +728,7 @@ async function openPreview(path) {
     const response = await fetch(fileUrl(state.data.base, path));
     if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
     const text = await response.text();
+    if (token !== previewToken) return; // another preview was opened meanwhile
     if (path.endsWith('.tsv')) body.replaceChildren(tsvTable(text));
     else if (path.endsWith('.json')) {
       let pretty = text;
@@ -706,6 +736,7 @@ async function openPreview(path) {
       body.replaceChildren(el('pre', { class: 'tfg-pre' }, pretty));
     } else body.replaceChildren(el('pre', { class: 'tfg-pre' }, text));
   } catch (error) {
+    if (token !== previewToken) return;
     body.replaceChildren(el('p', { class: 'tfg-error' }, `Could not load ${path} (${error.message}).`));
   }
 }

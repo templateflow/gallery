@@ -6,6 +6,7 @@ import json
 import keyword
 import logging
 import math
+import re
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -328,7 +329,8 @@ def _funding(value: Any) -> list[str]:
 
 def _species(value: Any) -> tuple[str | None, str | None]:
     """Scientific name(s) and common name."""
-    names = _as_list(value)
+    names = [' '.join(n.split()) for n in _as_list(value)]
+    names = [n for n in names if n]
     if not names:
         return None, None
     common = {SPECIES_COMMON.get(n.lower(), n) for n in names}
@@ -596,6 +598,7 @@ def build_template(
         'kind': kind,
         'group': 'mni' if tpl.id.startswith('MNI') else 'other',
         'updated': tpl.updated,
+        'origin': tpl.origin,
         'changes': tpl.texts.get('CHANGES'),
         'data_base_url': tpl.data_base_url,
         'default': view,
@@ -623,7 +626,7 @@ def _lookup(
     result: dict[str, str] = {}
     entries = labels.parse_table(tpl.texts.get(tsv.path, ''))
     if entries:
-        stem = tsv.path.replace('/', '__').removesuffix('.tsv')
+        stem = re.sub(r'[^A-Za-z0-9._-]', '_', tsv.path.replace('/', '__').removesuffix('.tsv'))
         # Frame names may come from a dseg table that also yields a colormap
         rel = f'luts/{tpl.id}/{stem}{"" if suffix == "dseg" else ".frames"}.json'
         lut_dir.mkdir(parents=True, exist_ok=True)

@@ -70,8 +70,14 @@ export function wireButtons(root) {
   });
   // Close dialogs when clicking on the backdrop
   for (const dialog of root.querySelectorAll('dialog')) {
+    // Only clicks outside the box (the backdrop) close it: clicks in its padding, or a
+    // text selection ending there, also target the <dialog> element itself
     dialog.addEventListener('click', (event) => {
-      if (event.target === dialog) dialog.close();
+      if (event.target !== dialog || event.detail === 0) return;
+      const box = dialog.getBoundingClientRect();
+      const inside = event.clientX >= box.left && event.clientX <= box.right
+        && event.clientY >= box.top && event.clientY <= box.bottom;
+      if (!inside) dialog.close();
     });
   }
 }

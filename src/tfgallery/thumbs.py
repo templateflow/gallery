@@ -7,6 +7,7 @@ a grey, Lambertian-shaded lateral view of the left hemisphere. Rendering needs t
 
 from __future__ import annotations
 
+import http.client
 import io
 import json
 import logging
@@ -14,6 +15,7 @@ import shutil
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -40,7 +42,7 @@ def _download(url: str, dest: Path, retries: int = 3, timeout: float = 120.0) ->
         except urllib.error.HTTPError as exc:
             if (exc.code < 500 and exc.code != 429) or attempt == retries:
                 raise
-        except (urllib.error.URLError, TimeoutError, OSError):
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError):
             if attempt == retries:
                 raise
         time.sleep(2.0 * 2**attempt)
@@ -256,10 +258,13 @@ def render_thumbnails(
     out_dir: Path,
     force: bool = False,
     only: list[str] | None = None,
+    local_root: Path | None = None,
 ) -> dict[str, int]:
     """Render ``<out_dir>/<id>.{png,webp}`` for every template of ``templates.json``.
 
     Templates whose source file and ETag match ``<out_dir>/manifest.json`` are skipped.
+    With ``local_root``, sources are read from ``<local_root>/tpl-<id>/`` (e.g. templates
+    under review) instead of being downloaded.
     """
     index_path, out_dir = Path(index_path), Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -291,18 +296,25 @@ def render_thumbnails(
                 counts['cached'] += 1
                 continue
 
-            url = record['data_base_url'] + source
-            local = Path(tmp) / f'{tid}__{source.rsplit("/", 1)[-1]}'
+            if local_root is not None:
+                local, download = Path(local_root) / f'tpl-{tid}' / source, None
+            else:
+                # Encode each segment ('+' would read as a space on S3)
+                quoted = '/'.join(urllib.parse.quote(part) for part in source.split('/'))
+                download = record['data_base_url'] + quoted
+                local = Path(tmp) / f'{tid}__{source.rsplit("/", 1)[-1]}'
             started = time.monotonic()
             try:
-                _download(url, local)
+                if download:
+                    _download(download, local)
                 render_file(local, out_png, out_webp)
             except Exception as exc:  # noqa: BLE001 (one template must not stop the others)
                 LOGGER.warning('Thumbnail for %s failed (%s): %s', tid, source, exc)
                 counts['failed'] += 1
                 continue
             finally:
-                local.unlink(missing_ok=True)
+                if download:
+                    local.unlink(missing_ok=True)
             LOGGER.info('Thumbnail for %s in %.1f s', tid, time.monotonic() - started)
             manifest[tid] = {'source': source, 'etag': etag}
             counts['rendered'] += 1

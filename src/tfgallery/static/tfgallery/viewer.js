@@ -274,7 +274,7 @@ export class Viewer {
     let parent = this.layers.find((l) => l.kind === 'mesh' && l.file && meshKey(l.file) === key);
     if (!parent) {
       const geometry = this.data.files
-        .filter((f) => f.kind === 'mesh' && meshKey(f) === key)
+        .filter((f) => f.kind === 'mesh' && !f.missing && meshKey(f) === key)
         .sort((a, b) => MESH_PREFERENCE.indexOf(a.suffix) - MESH_PREFERENCE.indexOf(b.suffix))
         .filter((f) => MESH_PREFERENCE.includes(f.suffix))[0];
       if (!geometry) throw new Error(`No surface in this template matches ${file.name}`);

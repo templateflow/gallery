@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import jinja2
+import yaml
 from mkdocs.config import base
 from mkdocs.config import config_options as c
 from mkdocs.config.defaults import MkDocsConfig
@@ -281,11 +282,10 @@ class GalleryPlugin(BasePlugin[GalleryConfig]):
 
 
 def _front_matter(title: str, hide: tuple[str, ...] = (), description: str | None = None) -> str:
-    lines = ['---', f'title: {json.dumps(title)}']
+    # YAML, not JSON: mkdocs drops front matter holding JSON escapes of non-BMP characters
+    meta: dict[str, Any] = {'title': str(title)}
     if description:
-        lines.append(f'description: {json.dumps(description)}')
+        meta['description'] = str(description)
     if hide:
-        lines.append('hide:')
-        lines += [f'  - {h}' for h in hide]
-    lines += ['---', '']
-    return '\n'.join(lines)
+        meta['hide'] = list(hide)
+    return f'---\n{yaml.safe_dump(meta, allow_unicode=True, sort_keys=False)}---\n'

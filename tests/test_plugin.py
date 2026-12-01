@@ -63,3 +63,16 @@ def test_gallery_and_mosaic(site):
     assert home.count('class="tfg-tile tfg-tile--') == 1
     assert 'href="templates/Foo/"' in home
     assert 'href="assets/fig.png"' in home
+
+
+def test_front_matter_with_non_bmp_characters():
+    from mkdocs.utils import meta
+
+    from tfgallery.plugin import _front_matter
+
+    _, data = meta.get_data(_front_matter('X', ('navigation', 'toc'), 'Brain \U0001f9e0 "atlas"'))
+    assert data == {
+        'title': 'X',
+        'description': 'Brain \U0001f9e0 "atlas"',
+        'hide': ['navigation', 'toc'],
+    }

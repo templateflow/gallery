@@ -8,6 +8,7 @@ contents of git-tracked text files), the public S3 listing (sizes and ETags) and
 
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import os
@@ -71,6 +72,8 @@ class TemplateFiles:
     """URL prefix of the template's files (ends with a slash)."""
     available: set[str] | None = None
     """Paths that can be downloaded from ``data_base_url`` (None: unknown, assume all)."""
+    origin: str | None = None
+    """Where the dataset can be cloned from (templates under review)."""
 
 
 class Source:
@@ -155,6 +158,8 @@ class SkeletonSource(Source):
                 listings = pool.map(self._list_prefix, names)
                 for name, listing in zip(names, listings, strict=True):
                     tpl = by_template[name]
+                    if listing is None:  # unknown: sizes missing, availability not judged
+                        continue
                     for rel, (size, etag) in listing.items():
                         tpl.sizes[rel] = size
                         tpl.etags[rel] = etag
@@ -170,8 +175,12 @@ class SkeletonSource(Source):
                             )
         return [by_template[k] for k in sorted(by_template, key=str.lower)]
 
-    def _list_prefix(self, prefix: str) -> dict[str, tuple[int, str]]:
-        """``{relative path: (size, etag)}`` from the bucket's public ListObjectsV2."""
+    def _list_prefix(self, prefix: str) -> dict[str, tuple[int, str]] | None:
+        """``{relative path: (size, etag)}`` from the bucket's public ListObjectsV2.
+
+        None when any page of the listing fails: a partial listing would mark the files
+        of the missing pages as absent from S3.
+        """
         found: dict[str, tuple[int, str]] = {}
         token = None
         while True:
@@ -184,9 +193,9 @@ class SkeletonSource(Source):
                 with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310
                     # The bucket listing is trusted (our own S3 bucket)
                     root = ElementTree.fromstring(response.read())  # noqa: S314
-            except (OSError, ElementTree.ParseError) as exc:
+            except (OSError, http.client.HTTPException, ElementTree.ParseError) as exc:
                 LOGGER.warning('Could not list %s on S3: %s', prefix, exc)
-                return found
+                return None
             for item in root.iter(f'{_S3_NS}Contents'):
                 key = item.findtext(f'{_S3_NS}Key', '')
                 rel = key[len(prefix) + 1 :]
@@ -229,6 +238,7 @@ class DatasetSource(Source):
             data_base_url=f'{self.data_base_url}/{tpl_dir.name}/',
             updated=self.updated.get(tpl_dir.name) or _git_updated(tpl_dir),
             available=set(),
+            origin=_git_origin(tpl_dir),
         )
         for dirpath, dirnames, filenames in os.walk(tpl_dir):
             dirnames[:] = [d for d in dirnames if not d.startswith('.')]
@@ -257,6 +267,23 @@ class DatasetSource(Source):
 
 
 _TEXT_SUFFIXES = {'.json', '.tsv', '.txt', '.md', '', '.py', '.sh', '.rst'}
+
+
+_ORIGIN = re.compile(r'^(https://[A-Za-z0-9.-]+/|git@[A-Za-z0-9.-]+:)[A-Za-z0-9._~/+-]+$')
+
+
+def _git_origin(path: Path) -> str | None:
+    """The dataset's ``origin`` remote, if it is a plain https/ssh URL."""
+    try:
+        url = subprocess.run(  # noqa: S603
+            ['git', '-C', str(path), 'remote', 'get-url', 'origin'],  # noqa: S607
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return url if _ORIGIN.match(url) else None
 
 
 def _git_updated(path: Path) -> dict[str, str] | None:

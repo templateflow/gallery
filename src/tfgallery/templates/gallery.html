@@ -8,12 +8,12 @@
     <input type="search" name="q" placeholder="Search templates, authors, atlases&hellip;" aria-label="Search templates" autocomplete="off">
     <label>Species
       <select name="species"><option value="">All</option>
-        {% for v in facets.species %}<option>{{ v }}</option>{% endfor %}
+        {% for v in facets.species %}<option value="{{ v }}">{{ v }}</option>{% endfor %}
       </select>
     </label>
     <label>Modality
       <select name="modality"><option value="">All</option>
-        {% for v in facets.modality %}<option>{{ v }}</option>{% endfor %}
+        {% for v in facets.modality %}<option value="{{ v }}">{{ v }}</option>{% endfor %}
       </select>
     </label>
     <label>License

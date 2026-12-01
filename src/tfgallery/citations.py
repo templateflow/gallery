@@ -6,6 +6,7 @@ cached in a JSON file so builds do not hit doi.org for references they already k
 
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import re
@@ -75,7 +76,7 @@ def _negotiate(doi: str, accept: str, timeout: float, retries: int = 4) -> bytes
                 continue
             LOGGER.warning('Could not resolve DOI %s (%s): %s', doi, accept, exc)
             return None
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as exc:
             if attempt < retries:
                 time.sleep(2.0 * 2**attempt)
                 continue

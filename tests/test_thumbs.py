@@ -160,3 +160,41 @@ def test_constant_background(tmp_path):
     plane, zooms = thumbs.axial_slice(path)
     assert plane[0, 0] == 0
     assert zooms == (2.0, 2.0)
+
+
+def test_local_root_reads_files_in_place(tmp_path):
+    """Templates under review: sources are read from disk, never downloaded or deleted."""
+    root = tmp_path / 'reviews'
+    (root / 'tpl-New').mkdir(parents=True)
+    source = _volume(root / 'tpl-New' / 'tpl-New_res-1_T1w.nii.gz')
+    index_path = tmp_path / 'templates.json'
+    index_path.write_text(
+        json.dumps(
+            {
+                'templates': [
+                    {
+                        'id': 'New',
+                        'group': 'other',
+                        'data_base_url': '../data/tpl-New/',  # relative: not downloadable
+                        'thumbnail_source': source.name,
+                        'thumbnail_etag': None,
+                    }
+                ]
+            }
+        )
+    )
+    counts = thumbs.render_thumbnails(index_path, tmp_path / 'thumbs', local_root=root)
+    assert counts == {'rendered': 1, 'cached': 0, 'failed': 0}
+    assert (tmp_path / 'thumbs' / 'New.webp').exists()
+    assert source.exists()
+
+
+def test_urls_are_quoted(archive, tmp_path, monkeypatch):
+    index_path, _ = archive
+    index = json.loads(index_path.read_text())
+    index['templates'] = [dict(index['templates'][0], thumbnail_source='a+b c.nii.gz')]
+    index_path.write_text(json.dumps(index))
+    seen = []
+    monkeypatch.setattr(thumbs, '_download', lambda url, dest, **kw: seen.append(url) or 1 / 0)
+    thumbs.render_thumbnails(index_path, tmp_path / 'out')
+    assert seen == [f'{BASE}tpl-Vol/a%2Bb%20c.nii.gz']

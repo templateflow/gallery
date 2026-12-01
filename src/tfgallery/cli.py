@@ -33,7 +33,9 @@ def _index(opts: argparse.Namespace) -> int:
 def _thumbs(opts: argparse.Namespace) -> int:
     from .thumbs import render_thumbnails
 
-    done = render_thumbnails(opts.index, opts.out, force=opts.force, only=opts.only)
+    done = render_thumbnails(
+        opts.index, opts.out, force=opts.force, only=opts.only, local_root=opts.local_root
+    )
     print(
         f'Thumbnails: {done["rendered"]} rendered, {done["cached"]} cached, '
         f'{done["failed"]} failed'
@@ -84,6 +86,11 @@ def main(argv: list[str] | None = None) -> int:
     thumbs.add_argument('--force', action='store_true', help='ignore the ETag cache')
     thumbs.add_argument('--only', nargs='*', help='template identifiers to render')
     thumbs.add_argument('--strict', action='store_true', help='fail if any thumbnail fails')
+    thumbs.add_argument(
+        '--local-root',
+        type=Path,
+        help='read sources from <local-root>/tpl-<id>/ instead of downloading',
+    )
     thumbs.set_defaults(func=_thumbs)
 
     figure = sub.add_parser('figure', help='render the composite templates figure')
