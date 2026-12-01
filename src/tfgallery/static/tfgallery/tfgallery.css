@@ -8,7 +8,8 @@
 .tfg {
   --tfg-radius: 0.4rem;
   --tfg-border: var(--md-default-fg-color--lightest);
-  --tfg-muted: var(--md-default-fg-color--light);
+  /* Darker than Material's --md-default-fg-color--light: small text must reach 4.5:1 */
+  --tfg-muted: color-mix(in srgb, var(--md-default-fg-color) 75%, transparent);
   --tfg-accent: var(--md-accent-fg-color);
   --tfg-stage-h: clamp(22rem, 62vh, 44rem);
   --tfg-mni: #8fb0e3;
@@ -71,6 +72,8 @@
 .md-typeset .tfg h1.tfg-head__id { color: var(--md-default-fg-color); }
 
 .tfg-offscreen { position: fixed; left: -9999px; }
+/* Material fades every <small> (opacity .75): our muted colour already accounts for it */
+.md-typeset .tfg small { opacity: 1; }
 .tfg-muted, .tfg-hint { color: var(--tfg-muted); }
 .tfg-hint { font-size: 0.75rem; }
 .tfg-error { color: #c62828; }
@@ -95,6 +98,13 @@
   margin-right: 0.3em;
 }
 .md-typeset .tfg-h3 { font-size: 0.9rem; margin: 0 0 0.4em; font-weight: 700; }
+
+/* Links in running text must not rely on colour alone */
+.md-typeset .tfg :is(p, li, dd, figcaption, .tfg-cite) a:not(.tfg-btn) {
+  text-decoration: underline;
+  text-decoration-thickness: from-font;
+  text-underline-offset: 0.15em;
+}
 
 /* Buttons -------------------------------------------------------------------------- */
 .tfg-btn, .tfg-icon, .tfg-tag, .tfg-chip, .tfg-link, .tfg-seg button {
@@ -165,7 +175,7 @@
 .tfg-lic--permissive { background: #00796b; }
 .tfg-lic--attribution { background: #1565c0; }
 .tfg-lic--share-alike { background: #6a1b9a; }
-.tfg-lic--noncommercial { background: #d84315; }
+.tfg-lic--noncommercial { background: #bf360c; }
 .tfg-lic--unreviewed { background: #757575; }
 .tfg-lic-button {
   display: inline-flex;
@@ -277,6 +287,26 @@
   pointer-events: none;
 }
 .tfg-stage.is-over .tfg-stage__drop { display: flex; }
+.tfg-stage__tip {
+  position: absolute;
+  pointer-events: none;
+  max-width: 216px;
+  padding: 0.25em 0.55em;
+  border-radius: 0.25rem;
+  background: rgba(20, 20, 20, 0.85);
+  color: #fff;
+  font-size: 0.7rem;
+  line-height: 1.35;
+  box-shadow: 0 0.1rem 0.4rem rgba(0, 0, 0, 0.4);
+}
+.tfg-stage__tip[hidden] { display: none; }
+.tfg-stage__actions { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: center; margin: 0; }
+.tfg-stage__msg .tfg-btn:not(.tfg-btn--primary) { color: #eee; border-color: rgba(255, 255, 255, 0.4); }
+.tfg-only-touch { display: none; }
+@media (hover: none) and (pointer: coarse) {
+  .tfg-only-touch { display: block; }
+  .tfg-only-pointer { display: none; }
+}
 .tfg-readout {
   font-family: var(--md-code-font-family);
   font-size: 0.7rem;
@@ -285,7 +315,15 @@
 }
 .tfg-readout__values { display: flex; flex-wrap: wrap; gap: 0.1em 1.2em; margin-top: 0.2em !important; }
 .tfg-readout__layer { color: var(--tfg-muted); }
-.tfg-readout__label { color: var(--tfg-accent); }
+.tfg-readout__label { color: var(--md-typeset-a-color); font-weight: 700; }
+.tfg-readout__kind {
+  font-family: var(--md-text-font-family);
+  font-size: 0.6rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--tfg-muted);
+  margin-right: 0.3em;
+}
 
 .tfg-layers { margin-top: 0.4rem; }
 .tfg-layer {
@@ -353,7 +391,7 @@
 .tfg-file:hover { background: var(--md-default-fg-color--lightest); }
 .tfg-file.is-missing .tfg-file__name { color: var(--tfg-muted); text-decoration: line-through; }
 .tfg-file.is-missing .tfg-file__size { color: #c62828; }
-.tfg-file.is-loaded .tfg-file__name { color: var(--tfg-accent); font-weight: 700; }
+.tfg-file.is-loaded .tfg-file__name { color: var(--md-typeset-a-color); font-weight: 700; }
 .tfg-file__name { font-family: var(--md-code-font-family); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tfg-file__size { color: var(--tfg-muted); font-size: 0.65rem; white-space: nowrap; }
 .tfg-file__actions { display: inline-flex; gap: 0.2em; align-items: center; }
@@ -417,6 +455,8 @@
   padding: 1rem 1.2rem;
 }
 .tfg-dialog--small { max-width: 26rem; }
+/* Not a heading element: dialogs must not become search sections */
+.md-typeset .tfg-dialog__title { font-size: 1rem; font-weight: 700; margin: 0 0 0.6em; overflow-wrap: anywhere; }
 .tfg-dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
 .tfg-dialog__close { float: right; }
 .tfg-dialog__close button { font-size: 1.3rem; background: none; border: 0; color: inherit; cursor: pointer; }

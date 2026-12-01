@@ -53,6 +53,7 @@ async function main() {
   wireToolbar();
   wireDropzone();
   wireLayers();
+  wireHover();
 
   const saved = parseHash();
   if (saved && saved.layers.length) await restore(saved);
@@ -116,13 +117,39 @@ async function loadDefault() {
   setupVariants(view);
   const size = files.reduce((sum, f) => sum + (f.size || 0), 0);
   if (size > state.data.guard) {
-    const button = el('button', { type: 'button', class: 'tfg-btn tfg-btn--primary' },
-      `Load ${files.map((f) => shortName(f.name, state.data.id)).join(' + ')} (${filesize(size)})`);
-    button.addEventListener('click', () => show(files));
-    message('The default image is large.', button);
+    const label = (f, bytes) => `${shortName(f.name, state.data.id)} (${filesize(bytes)})`;
+    const actions = el('p', { class: 'tfg-stage__actions' });
+    // The largest variant (i.e. the finest resolution) that fits under the size guard
+    const lighter = (view.variants || [])
+      .map((v) => state.files.get(v.path))
+      .filter((f) => f && !f.missing && f.size && f.size <= state.data.guard
+        && f.entities?.cohort === files[0].entities?.cohort)
+      .sort((a, b) => b.size - a.size)[0];
+    if (lighter) {
+      const quick = el('button', { type: 'button', class: 'tfg-btn tfg-btn--primary' }, `Load ${label(lighter, lighter.size)}`);
+      quick.addEventListener('click', async () => {
+        await show([lighter]);
+        selectVariant(lighter);
+      });
+      actions.append(quick, ' ');
+    }
+    const full = el('button', { type: 'button', class: `tfg-btn${lighter ? '' : ' tfg-btn--primary'}` },
+      `Load ${files.map((f) => label(f, f.size)).join(' + ')}`);
+    full.addEventListener('click', () => show(files));
+    actions.append(full);
+    message(`The finest image of ${state.data.id} is ${filesize(size)}.`, actions);
     return;
   }
   await show(files);
+}
+
+/** Reflect a loaded variant in the resolution/cohort selectors. */
+function selectVariant(file) {
+  for (const key of ['res', 'cohort']) {
+    const select = root.querySelector(`select[data-variant="${key}"]`);
+    const value = file.entities?.[key];
+    if (select && value !== undefined) select.value = value;
+  }
 }
 
 function setupVariants(view) {
@@ -197,14 +224,24 @@ function wireToolbar() {
   });
 }
 
+const READOUT_PROMPT = root.querySelector('.tfg-readout__coords').textContent;
+
 function renderReadout(location) {
   const coords = root.querySelector('.tfg-readout__coords');
   const values = root.querySelector('.tfg-readout__values');
-  if (!location || !location.mm) return;
+  if (!location || !location.mm) {
+    // No crosshair placed yet: back to the prompt
+    coords.textContent = READOUT_PROMPT;
+    values.replaceChildren();
+    root.querySelector('[data-action="copy-coords"]').hidden = true;
+    return;
+  }
   const [x, y, z] = location.mm;
   const vox = location.vox ? ` · voxel ${Array.from(location.vox).join(', ')}` : '';
-  coords.textContent = `x ${x.toFixed(1)}, y ${y.toFixed(1)}, z ${z.toFixed(1)} mm${vox}`;
-  root.querySelector('[data-action="copy-coords"]').hidden = false;
+  coords.replaceChildren(
+    el('span', { class: 'tfg-readout__kind' }, location.pointer ? 'Pointer' : 'Crosshair'),
+    ` x ${x.toFixed(1)}, y ${y.toFixed(1)}, z ${z.toFixed(1)} mm${vox}`);
+  root.querySelector('[data-action="copy-coords"]').hidden = Boolean(location.pointer);
   values.replaceChildren(...state.viewer.values(location).map(({ layer, value, label }) => {
     const shown = Number.isInteger(value) ? String(value) : Number(value).toPrecision(4);
     return el('li', {},
@@ -373,6 +410,43 @@ async function restore(saved) {
 }
 
 // --- Drag and drop -------------------------------------------------------------------
+
+// --- Hover: readout and label tooltip -------------------------------------------------
+
+function wireHover() {
+  const canvas = root.querySelector('.tfg-canvas');
+  const tip = root.querySelector('.tfg-stage__tip');
+  let frame = 0;
+  canvas.addEventListener('pointermove', (event) => {
+    if (event.pointerType === 'touch') return;
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => {
+      const info = state.viewer.probe(event);
+      if (!info) {
+        tip.hidden = true;
+        renderReadout(state.viewer.location);
+        return;
+      }
+      renderReadout(info);
+      const labels = state.viewer.values(info).filter((v) => v.label && v.layer.colormap === 'labels');
+      if (!labels.length) {
+        tip.hidden = true;
+        return;
+      }
+      tip.replaceChildren(...labels.map((v) => el('div', {}, v.label)));
+      const box = stage.getBoundingClientRect();
+      const left = Math.min(event.clientX - box.left + 14, box.width - 220);
+      tip.style.left = `${Math.max(4, left)}px`;
+      tip.style.top = `${Math.max(4, event.clientY - box.top + 14)}px`;
+      tip.hidden = false;
+    });
+  });
+  canvas.addEventListener('pointerleave', () => {
+    cancelAnimationFrame(frame);
+    tip.hidden = true;
+    renderReadout(state.viewer.location);
+  });
+}
 
 function wireDropzone() {
   const ours = (event) => event.dataTransfer && Array.from(event.dataTransfer.types).includes(MIME);
@@ -584,7 +658,7 @@ function wireOverview() {
 async function openPreview(path) {
   const dialog = document.getElementById('tfg-preview');
   const body = dialog.querySelector('.tfg-preview__body');
-  dialog.querySelector('h2').textContent = path;
+  dialog.querySelector('.tfg-dialog__title').textContent = path;
   body.replaceChildren(el('p', { class: 'tfg-hint' }, 'Loading…'));
   dialog.showModal();
   const file = state.files.get(path);

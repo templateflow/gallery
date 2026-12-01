@@ -109,6 +109,7 @@ export class Viewer {
       isResizeCanvas: true,
       multiplanarLayout: 2, // MULTIPLANAR_TYPE.GRID: 2x2, fills a wide canvas
       multiplanarShowRender: 1, // SHOW_RENDER.ALWAYS: 3D render in the fourth panel
+      loadingText: '', // the page shows its own messages over the canvas
     });
   }
 
@@ -359,6 +360,30 @@ export class Viewer {
     this.nv.scene.crosshairPos = this.nv.mm2frac(mm);
     this.nv.drawScene();
     this.nv.createOnLocationChange?.();
+  }
+
+  /**
+   * World coordinates and layer values under the pointer, or null outside a 2D slice.
+   * Mirrors niivue's own pointer handling (canvas position x device pixel ratio).
+   */
+  probe(event) {
+    const nv = this.nv;
+    if (!nv.volumes.length || this.view === '3d') return null;
+    const pos = nv.getNoPaddingNoBorderCanvasRelativeMousePosition?.(event, this.canvas)
+      || { x: event.offsetX, y: event.offsetY };
+    const dpr = nv.uiData?.dpr || window.devicePixelRatio || 1;
+    const frac = nv.canvasPos2frac([pos.x * dpr, pos.y * dpr]);
+    if (!frac || frac[0] < 0 || frac[1] < 0 || frac[2] < 0) return null;
+    const mm = nv.frac2mm(frac);
+    const values = [];
+    for (const vol of nv.volumes) {
+      const vox = Array.from(vol.mm2vox([mm[0], mm[1], mm[2]])).map(Math.round);
+      const dims = vol.hdr.dims;
+      if (vox.some((v, i) => v < 0 || v >= dims[i + 1])) continue;
+      const layer = this.layers.find((l) => l.obj === vol);
+      values.push({ id: vol.id, value: vol.getValue(vox[0], vox[1], vox[2], layer?.frame || 0), vox });
+    }
+    return { mm, vox: values[0]?.vox, values, pointer: true };
   }
 
   /** Values under the crosshair, with label names for segmentations. */

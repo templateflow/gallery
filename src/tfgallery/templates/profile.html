@@ -51,17 +51,19 @@
         <canvas class="tfg-canvas"></canvas>
         <div class="tfg-stage__msg" role="status" hidden></div>
         <div class="tfg-stage__drop" aria-hidden="true">Drop to add as a layer</div>
+        <div class="tfg-stage__tip" aria-hidden="true" hidden></div>
         <noscript><p class="tfg-stage__msg">The viewer needs JavaScript.</p></noscript>
       </div>
       <div class="tfg-readout" aria-live="polite">
-        <span class="tfg-readout__coords">Click the image to place the crosshair.</span>
+        <span class="tfg-readout__coords">Point at or click the image to read coordinates, values and atlas labels.</span>
         <button type="button" class="tfg-btn tfg-btn--small" data-action="copy-coords" hidden>Copy</button>
         <ul class="tfg-readout__values"></ul>
       </div>
       <div class="tfg-layers">
         <h2 class="tfg-h3">Layers</h2>
         <ol class="tfg-layers__list"></ol>
-        <p class="tfg-hint">Drag files from the panel into the viewer, or use their <b>+</b> button. You can also drop files from your computer.</p>
+        <p class="tfg-hint tfg-only-pointer">Drag files from the panel into the viewer, or use their <b>+</b> button. You can also drop files from your computer.</p>
+        <p class="tfg-hint tfg-only-touch">Use the <b>+</b> button of a file in the panel to add it to the viewer.</p>
       </div>
     </section>
 
@@ -222,23 +224,23 @@ datalad get -n tpl-{{ t.id }}
     {% endif %}
   </section>
 
-  <dialog class="tfg-dialog" id="tfg-license" aria-labelledby="tfg-license-title">
+  <dialog class="tfg-dialog" id="tfg-license" aria-labelledby="tfg-license-title" data-search-exclude>
     <form method="dialog" class="tfg-dialog__close"><button aria-label="Close">&times;</button></form>
-    <h2 id="tfg-license-title">License of {{ t.id }}</h2>
+    <p class="tfg-dialog__title" id="tfg-license-title">License of {{ t.id }}</p>
     <p>{{ license_badge(lic) }} {% if lic.url %}<a href="{{ lic.url }}" rel="noopener">{{ lic.url }}</a>{% endif %}</p>
     {% if lic.note %}<p class="tfg-note">{{ lic.note }}</p>{% endif %}
     {% if lic.text %}<pre class="tfg-pre">{{ lic.text }}</pre>
     {% else %}<p class="tfg-muted">This template has no LICENSE file.{% if lic.raw %} Its metadata states: &ldquo;{{ lic.raw }}&rdquo;.{% endif %}</p>{% endif %}
   </dialog>
 
-  <dialog class="tfg-dialog" id="tfg-preview" aria-labelledby="tfg-preview-title">
+  <dialog class="tfg-dialog" id="tfg-preview" aria-labelledby="tfg-preview-title" data-search-exclude>
     <form method="dialog" class="tfg-dialog__close"><button aria-label="Close">&times;</button></form>
-    <h2 id="tfg-preview-title" class="tfg-h3"></h2>
+    <p class="tfg-dialog__title" id="tfg-preview-title"></p>
     <div class="tfg-preview__body"></div>
   </dialog>
 
-  <dialog class="tfg-dialog tfg-dialog--small" id="tfg-confirm" aria-labelledby="tfg-confirm-title">
-    <h2 id="tfg-confirm-title" class="tfg-h3">Load a large file?</h2>
+  <dialog class="tfg-dialog tfg-dialog--small" id="tfg-confirm" aria-labelledby="tfg-confirm-title" data-search-exclude>
+    <p class="tfg-dialog__title" id="tfg-confirm-title">Load a large file?</p>
     <p class="tfg-confirm__text"></p>
     <form method="dialog" class="tfg-confirm__actions">
       <button value="cancel" class="tfg-btn">Cancel</button>

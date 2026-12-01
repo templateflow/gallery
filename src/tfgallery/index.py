@@ -6,6 +6,7 @@ import json
 import keyword
 import logging
 import math
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -452,11 +453,11 @@ def thumbnail_source(
         for suffix in MESH_THUMB_SUFFIXES:
             cands = _last_cohort([f for f in meshes if f.suffix == suffix and not f.value('desc')])
             if cands:
-                # The smallest density that still looks smooth (fsaverage's 3k is faceted)
+                # The smallest density smooth at card size (fsaverage's 3k/10k are faceted)
                 return min(
                     cands,
                     key=lambda f: (
-                        density_rank(f.value('den')) < 10_000,
+                        density_rank(f.value('den')) < 30_000,
                         density_rank(f.value('den')) or math.inf,
                         f.path,
                     ),
@@ -525,6 +526,11 @@ def build_template(
                 attached.add(sidecar.path)
             if tsv and f.kind == 'volume' and f.suffix in ('dseg', 'probseg'):
                 row.update(_lookup(tpl, tsv, f.suffix, lut_dir, lut_cache))
+            elif not tsv and f.kind == 'volume' and f.suffix == 'probseg' and f.value('atlas'):
+                # 4D atlases often ship only the dseg table: frame k is label k + 1
+                dseg_tsv = find_sidecar(replace(f, suffix='dseg'), tables, '.tsv')
+                if dseg_tsv:
+                    row.update(_lookup(tpl, dseg_tsv, 'probseg', lut_dir, lut_cache))
         rows.append(row)
 
     # Sidecars are reachable from their data file; list only the unattached ones
@@ -607,13 +613,19 @@ def _lookup(
     entries = labels.parse_table(tpl.texts.get(tsv.path, ''))
     if entries:
         stem = tsv.path.replace('/', '__').removesuffix('.tsv')
-        rel = f'luts/{tpl.id}/{stem}.json'
+        # Frame names may come from a dseg table that also yields a colormap
+        rel = f'luts/{tpl.id}/{stem}{"" if suffix == "dseg" else ".frames"}.json'
         lut_dir.mkdir(parents=True, exist_ok=True)
         if suffix == 'dseg':
             payload: Any = labels.colormap(entries)
             result = {'lut': rel}
         else:
-            payload = {'frames': labels.frame_names(entries)}
+            foreground = [
+                e
+                for e in entries
+                if e['index'] > 0 and e['name'].lower() not in labels.BACKGROUND_NAMES
+            ]
+            payload = {'frames': labels.frame_names(foreground or entries)}
             result = {'frames': rel}
         (lut_dir.parent.parent / rel).write_text(json.dumps(payload, separators=(',', ':')))
     lut_cache[key] = result

@@ -130,3 +130,28 @@ def test_missing_files(tmp_path):
     assert record['default']['layers'] == ['tpl-Foo_res-02_T1w.nii.gz']
     assert record['n_missing'] == 1
     assert _row(record, 'tpl-Foo_res-01_T1w.nii.gz')['missing'] is True
+
+
+def test_probseg_frames_from_the_dseg_table(skeleton, tmp_path):
+    """A 4D atlas without its own table takes frame names from the atlas' dseg table."""
+    import zipfile
+
+    from tfgallery.index import build_index
+    from tfgallery.sources import SkeletonSource
+
+    with zipfile.ZipFile(skeleton, 'a') as archive:
+        archive.writestr('tpl-Foo/tpl-Foo_res-01_atlas-HOCPA_probseg.nii.gz', '')
+        archive.writestr('tpl-Foo/tpl-Foo_res-01_atlas-HOCPA_dseg.nii.gz', '')
+        archive.writestr(
+            'tpl-Foo/tpl-Foo_atlas-HOCPA_dseg.tsv',
+            'index\tname\n0\tBackground\n1\tFrontal Pole\n2\tInsular Cortex\n',
+        )
+    out = tmp_path / 'out'
+    data = build_index(SkeletonSource(skeleton, list_s3=False), out, offline=True)
+    foo = next(t for t in data['templates'] if t['id'] == 'Foo')
+    probseg = _row(foo, 'tpl-Foo_res-01_atlas-HOCPA_probseg.nii.gz')
+    dseg = _row(foo, 'tpl-Foo_res-01_atlas-HOCPA_dseg.nii.gz')
+    assert probseg['frames'] != dseg['lut']  # separate files
+    frames = json.loads((out / probseg['frames']).read_text())['frames']
+    assert frames == ['Frontal Pole', 'Insular Cortex']
+    assert json.loads((out / dseg['lut']).read_text())['I'] == [0, 1, 2]
