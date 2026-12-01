@@ -11,6 +11,7 @@
 #   ``also`` lists further licenses covering a subset of the files.
 #   ``note`` is shown on the profile page (e.g. to flag inconsistencies).
 #   ``license: null`` marks a template whose license could not be determined.
+#   ``match`` (entities) selects the files an ``also`` license covers.
 # ``aliases``: normalized ``License`` strings mapped to definitions, used for templates
 #   not listed under ``templates`` (e.g. templates under review). Only unambiguous,
 #   versioned strings belong here.
@@ -93,6 +94,7 @@ templates:
     also:
       - license: GPL-2.0-only
         scope: Files with the desc-SPM12 entity (curated from SPM12)
+        match: {desc: SPM12}
   MNI152NLin2009aAsym: {license: LicenseRef-MNI}
   MNI152NLin2009aSym: {license: LicenseRef-MNI}
   MNI152NLin2009bAsym: {license: LicenseRef-MNI}
@@ -153,6 +155,7 @@ aliases:
   cc0 1 0: CC0-1.0
   cc0 1 0 universal: CC0-1.0
   cc by 4 0: CC-BY-4.0
+  cc by 4: CC-BY-4.0
   cc by 4 0 international: CC-BY-4.0
   cc by sa 4 0: CC-BY-SA-4.0
   cc by sa 4 0 international: CC-BY-SA-4.0

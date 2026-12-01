@@ -12,12 +12,14 @@
       <h1 class="tfg-head__id">{{ t.id }}</h1>
       <p class="tfg-head__name">{{ t.name }}</p>
     </div>
-    <div class="tfg-head__license">
+    <div class="tfg-head__license" data-tfg-license>
       <button type="button" class="tfg-lic-button" data-dialog="tfg-license" title="Read the license">
-        <span class="tfg-lic-button__k">License</span>
-        {{ license_badge(lic) }}
+        <span class="tfg-lic-button__k" data-tfg-license-k>Template license</span>
+        <span data-tfg-license-badge>{{ license_badge(lic) }}</span>
       </button>
-      {{ permissions(lic) }}
+      <div data-tfg-license-perms>{{ permissions(lic) }}</div>
+      <ul class="tfg-lic-assets" data-tfg-license-assets hidden></ul>
+      <p class="tfg-offscreen" aria-live="polite" data-tfg-license-live></p>
     </div>
   </header>
 
@@ -52,6 +54,7 @@
         <div class="tfg-stage__msg" role="status" hidden></div>
         <div class="tfg-stage__drop" aria-hidden="true">Drop to add as a layer</div>
         <div class="tfg-stage__tip" aria-hidden="true" hidden></div>
+        <p class="tfg-stage__notice" role="status" hidden></p>
         <noscript><p class="tfg-stage__msg">The viewer needs JavaScript.</p></noscript>
       </div>
       <div class="tfg-readout">
@@ -72,6 +75,7 @@
         <h2 class="tfg-h3">Files <small>{{ t.n_files }}{% if t.total_size %} &middot; {{ t.total_size | filesize }}{% endif %}</small></h2>
         {% if t.n_missing %}<p class="tfg-note tfg-hint">{{ t.n_missing }} file{{ 's are' if t.n_missing != 1 else ' is' }} listed in the archive but not available for direct download (marked <i>missing</i>).</p>{% endif %}
         <input type="search" class="tfg-files__filter" placeholder="Filter files&hellip;" aria-label="Filter files">
+        <p class="tfg-files__ref tfg-hint" data-tfg-ref hidden></p>
       </div>
       <div class="tfg-files__list"><p class="tfg-hint">Loading the file list&hellip;</p></div>
     </aside>
@@ -98,6 +102,11 @@
         {% if lic.note %}<br><span class="tfg-note">{{ lic.note }}</span>{% endif %}
         {% if lic.raw and lic.raw != lic.label %}<br><span class="tfg-muted">As stated in template_description.json: &ldquo;{{ lic.raw }}&rdquo;</span>{% endif %}
         <br><button type="button" class="tfg-link" data-dialog="tfg-license">Read the full license</button>
+        <p class="tfg-muted tfg-lic-scope">This is the license of the template. Atlases and other files may carry their own:
+        {% if t.asset_licenses %}TemplateFlow records
+          {% for a in t.asset_licenses %}<b>{{ a.name }}</b> ({{ a.label }}){{ ', ' if not loop.last else '' }}{% endfor %}.
+        {% else %}none is recorded for this template's files.{% endif %}
+        The viewer shows when the files in view carry a different or unrecorded license.</p>
       </dd>
       {% if t.species %}<dt>Species</dt><dd><em>{{ t.species }}</em></dd>{% endif %}
       {% if t.rrid %}<dt>RRID</dt><dd><a href="{{ t.rrid.url }}" rel="noopener">{{ t.rrid.id }}</a></dd>{% endif %}
@@ -226,7 +235,8 @@ datalad get -n {{ ('tpl-' ~ t.id) | shquote }}
 
   <dialog class="tfg-dialog" id="tfg-license" aria-labelledby="tfg-license-title" data-search-exclude>
     <form method="dialog" class="tfg-dialog__close"><button aria-label="Close">&times;</button></form>
-    <p class="tfg-dialog__title" id="tfg-license-title">License of {{ t.id }}</p>
+    <p class="tfg-dialog__title" id="tfg-license-title">License of the {{ t.id }} template</p>
+    <div class="tfg-lic-inview" data-tfg-license-inview hidden></div>
     <p>{{ license_badge(lic) }} {% if lic.url %}<a href="{{ lic.url }}" rel="noopener">{{ lic.url }}</a>{% endif %}</p>
     {% if lic.note %}<p class="tfg-note">{{ lic.note }}</p>{% endif %}
     {% if lic.text %}<pre class="tfg-pre">{{ lic.text }}</pre>

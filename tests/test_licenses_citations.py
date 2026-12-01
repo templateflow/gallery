@@ -83,3 +83,28 @@ def test_resolve_from_cache(tmp_path):
         'citation': None,
         'bibtex': None,
     }
+
+
+def test_asset_licenses():
+    template = licenses.resolve('MNI152NLin2009cAsym', 'See LICENSE file')
+    # Sidecar License fields
+    assert licenses.asset(template, {}, 'See LICENSE file', is_atlas=True) is None
+    mial = licenses.asset(template, {'atlas': 'MIAL67ThalamicNuclei'}, 'CC-BY-4', is_atlas=True)
+    assert (mial['status'], mial['id'], mial['source']) == ('different', 'CC-BY-4.0', 'metadata')
+    own = licenses.asset(template, {}, 'Property of the Brainnetome Center', is_atlas=True)
+    assert (own['status'], own['label'], own['family']) == ('different', 'Own terms', 'unreviewed')
+    assert own['raw'].startswith('Property')
+    # No information: atlases are unrecorded, other files follow the template
+    assert licenses.asset(template, {'atlas': 'Schaefer2018'}, None, is_atlas=True) == {
+        'status': 'unrecorded'
+    }
+    assert licenses.asset(template, {'res': '01'}, None) is None
+    # Curated subsets
+    mni152lin = licenses.resolve('MNI152Lin', 'See LICENSE file')
+    spm = licenses.asset(mni152lin, {'res': '02', 'desc': 'SPM12'})
+    assert (spm['status'], spm['id'], spm['source']) == ('different', 'GPL-2.0-only', 'curated')
+    assert licenses.asset(mni152lin, {'res': '02', 'desc': 'brain'}) is None
+    # Same license as the template
+    assert licenses.asset(template, {}, 'MNI license', is_atlas=True)['status'] == 'different'
+    cc = licenses.resolve('NKI', 'CC BY 4.0')
+    assert licenses.asset(cc, {}, 'CC-BY-4.0', is_atlas=True)['status'] == 'same'

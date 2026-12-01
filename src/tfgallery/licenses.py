@@ -57,7 +57,11 @@ def resolve(template_id: str, raw: Any) -> dict[str, Any]:
         if entry.get('note'):
             record['note'] = entry['note'].strip()
         record['also'] = [
-            {**_definition(extra['license']), 'scope': extra.get('scope')}
+            {
+                **_definition(extra['license']),
+                'scope': extra.get('scope'),
+                'match': extra.get('match'),
+            }
             for extra in entry.get('also', [])
         ]
     else:
@@ -67,6 +71,49 @@ def resolve(template_id: str, raw: Any) -> dict[str, Any]:
         record['also'] = []
     record['raw'] = raw_text
     return record
+
+
+PERMISSIONS = ('commercial', 'attribution', 'share_alike', 'derivatives')
+
+
+def asset(
+    template: dict[str, Any],
+    entities: dict[str, str],
+    sidecar_license: Any = None,
+    is_atlas: bool = False,
+) -> dict[str, Any] | None:
+    """The license of one file, when it may differ from the template's.
+
+    Sources, in order: the file's JSON sidecar (``License``), a curated ``also`` entry
+    whose ``match`` selects the file. Atlases without either are ``unrecorded``; other
+    files are covered by the template's license (None).
+    """
+    raw = _raw_text(sidecar_license)
+    record: dict[str, Any] | None = None
+    source = None
+    if raw:
+        source = 'metadata'
+        if 'see license' in raw.lower():
+            return None  # explicitly the template's
+        spdx = _load()['aliases'].get(normalize_string(raw))
+        record = _definition(spdx) if spdx else {**_unreviewed(), 'label': 'Own terms'}
+    else:
+        for extra in template.get('also', []):
+            match = extra.get('match') or {}
+            if match and all(entities.get(k) == v for k, v in match.items()):
+                record = {k: v for k, v in extra.items() if k != 'match'}
+                source = 'curated'
+                break
+    if record is None:
+        return {'status': 'unrecorded'} if is_atlas else None
+    same = record.get('id') is not None and record.get('id') == template.get('id')
+    keep = ('id', 'label', 'family', 'url', 'scope', *PERMISSIONS)
+    return {
+        'status': 'same' if same else 'different',
+        'source': source,
+        'raw': raw,
+        **{k: record.get(k) for k in keep},
+    }
 
 
 def _unreviewed() -> dict[str, Any]:

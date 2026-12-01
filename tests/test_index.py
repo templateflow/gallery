@@ -237,3 +237,38 @@ def test_partial_s3_listing_is_not_trusted(skeleton, monkeypatch):
     monkeypatch.setattr(urllib.request, 'urlopen', fake_urlopen)
     templates = {t.id: t for t in SkeletonSource(skeleton).templates()}
     assert templates['Foo'].available is None  # unknown, not "only one file"
+
+
+def test_suffixless_gifti_is_a_surface():
+    """NMT31Sym's region surfaces are named *.label.gii without a suffix."""
+    assert parse('tpl-NMT31Sym_atlas-CHARM_label-ACC_scale-3_desc-k3.label.gii').kind == 'mesh'
+    assert parse('tpl-X_hemi-L_den-32k_atlas-Y_dseg.label.gii').kind == 'meshdata'
+
+
+def test_asset_licenses_in_the_index(tmp_path):
+    from tfgallery.citations import CitationCache
+
+    tpl = TemplateFiles(
+        id='MNI152Lin',
+        paths=[
+            'tpl-MNI152Lin_res-01_T1w.nii.gz',
+            'tpl-MNI152Lin_res-02_desc-SPM12_T1w.nii.gz',
+            'tpl-MNI152Lin_res-01_atlas-A_dseg.nii.gz',
+            'tpl-MNI152Lin_atlas-A_dseg.json',
+            'tpl-MNI152Lin_res-01_atlas-B_dseg.nii.gz',
+        ],
+        texts={'tpl-MNI152Lin_atlas-A_dseg.json': json.dumps({'License': 'CC-BY-4'})},
+        data_base_url='https://example.org/tpl-MNI152Lin/',
+    )
+    record = build_template(tpl, CitationCache(None), tmp_path, offline=True)
+    assert 'asset_license' not in _row(record, 'tpl-MNI152Lin_res-01_T1w.nii.gz')
+    assert _row(record, 'tpl-MNI152Lin_res-01_atlas-A_dseg.nii.gz')['asset_license']['id'] == (
+        'CC-BY-4.0'
+    )
+    assert _row(record, 'tpl-MNI152Lin_res-01_atlas-B_dseg.nii.gz')['asset_license'] == {
+        'status': 'unrecorded'
+    }
+    assert [(a['name'], a['id']) for a in record['asset_licenses']] == [
+        ('Files with the desc-SPM12 entity (curated from SPM12)', 'GPL-2.0-only'),
+        ('A', 'CC-BY-4.0'),
+    ]

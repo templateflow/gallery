@@ -573,6 +573,25 @@ def build_template(
     )
     license_record = licenses.resolve(tpl.id, md.get('License'))
     license_record['text'] = tpl.texts.get('LICENSE')
+    for row in rows:
+        if row['kind'] not in ('volume', 'mesh', 'meshdata'):
+            continue
+        sidecar = _sidecar_meta(tpl.texts.get(row['json'])) if row.get('json') else None
+        found = licenses.asset(
+            license_record,
+            row['entities'],
+            (sidecar or {}).get('License'),
+            is_atlas=row['section'] == 'atlases',
+        )
+        if found:
+            row['asset_license'] = found
+    # Summary for the overview: one entry per atlas family (or curated scope)
+    asset_licenses: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        found = row.get('asset_license') or {}
+        if found.get('status') == 'different':
+            name = row['family'] or found.get('scope') or row['name']
+            asset_licenses.setdefault(name, {'name': name, **found})
 
     return {
         'id': tpl.id,
@@ -590,6 +609,7 @@ def build_template(
         'bids_version': md.get('BIDSVersion'),
         'templateflow_version': md.get('TemplateFlowVersion'),
         'license': license_record,
+        'asset_licenses': list(asset_licenses.values()),
         'references': refs,
         'cohorts': cohorts,
         'age': _age_summary(cohorts),

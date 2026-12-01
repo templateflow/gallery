@@ -181,7 +181,9 @@ class GalleryPlugin(BasePlugin[GalleryConfig]):
             'lut',
             'frames',
             'missing',
+            'asset_license',
         )
+        lic = record['license']
         return {
             'id': record['id'],
             'base': record['data_base_url'],
@@ -190,6 +192,20 @@ class GalleryPlugin(BasePlugin[GalleryConfig]):
             'atlases': record['atlases'],
             'files': [{k: f[k] for k in keep if f.get(k) is not None} for f in record['files']],
             'guard': self.config.size_guard_mb * 1000**2,
+            # The template's license: the page compares it with the licenses of the files shown
+            'license': {
+                k: lic.get(k)
+                for k in (
+                    'id',
+                    'label',
+                    'family',
+                    'url',
+                    'commercial',
+                    'attribution',
+                    'share_alike',
+                    'derivatives',
+                )
+            },
         }
 
     # -- Pages --------------------------------------------------------------------------
