@@ -29,6 +29,28 @@ LOGGER = logging.getLogger('tfgallery')
 #: Text files larger than this are not kept in memory
 MAX_TEXT_BYTES = 2 * 1024**2
 _ANNEX_SIZE = re.compile(r'-s(\d+)--')
+#: Template identifiers, as in the python client's ``tpl-([a-zA-Z0-9]+)``
+_TEMPLATE_ID = re.compile(r'^[A-Za-z0-9]+$')
+#: One path segment of a template file (BIDS-like names; ``+`` appears in from-/to- entities)
+_SEGMENT = re.compile(r'^[A-Za-z0-9_+][A-Za-z0-9._+-]*$')
+
+
+def valid_template(name: str) -> bool:
+    """Whether a ``tpl-*`` folder name carries a valid identifier."""
+    ok = name.startswith('tpl-') and bool(_TEMPLATE_ID.match(name[4:]))
+    if not ok:
+        LOGGER.warning('Skipping %r: not a valid template identifier', name)
+    return ok
+
+
+def valid_path(template: str, rel: str) -> bool:
+    """Whether a file path is safe to use in URLs, file names and copyable commands."""
+    ok = all(_SEGMENT.match(part) for part in rel.split('/'))
+    if not ok:
+        LOGGER.warning('%s: skipping %r (unexpected characters in the path)', template, rel)
+    return ok
+
+
 _S3_NS = '{http://s3.amazonaws.com/doc/2006-03-01/}'
 
 
@@ -98,12 +120,17 @@ class SkeletonSource(Source):
 
     def templates(self) -> list[TemplateFiles]:
         by_template: dict[str, TemplateFiles] = {}
+        skipped: set[str] = set()
         with zipfile.ZipFile(self.skeleton) as archive:
             for info in archive.infolist():
                 if info.is_dir():
                     continue
                 top, _, rel = info.filename.partition('/')
                 if not top.startswith('tpl-') or not rel:
+                    continue
+                if top not in by_template and top not in skipped and not valid_template(top):
+                    skipped.add(top)
+                if top in skipped or not valid_path(top, rel):
                     continue
                 tpl = by_template.setdefault(
                     top,
@@ -191,7 +218,7 @@ class DatasetSource(Source):
     def templates(self) -> list[TemplateFiles]:
         found = []
         for tpl_dir in sorted(self.root.glob('tpl-*'), key=lambda p: p.name.lower()):
-            if tpl_dir.is_dir():
+            if tpl_dir.is_dir() and valid_template(tpl_dir.name):
                 found.append(self._template(tpl_dir))
         return found
 
@@ -210,6 +237,8 @@ class DatasetSource(Source):
                     continue
                 path = Path(dirpath) / name
                 rel = path.relative_to(tpl_dir).as_posix()
+                if not valid_path(tpl_dir.name, rel):
+                    continue
                 tpl.paths.append(rel)
                 if path.exists():  # False for annexed files without content
                     size = path.stat().st_size

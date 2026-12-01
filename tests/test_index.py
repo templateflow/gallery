@@ -155,3 +155,53 @@ def test_probseg_frames_from_the_dseg_table(skeleton, tmp_path):
     frames = json.loads((out / probseg['frames']).read_text())['frames']
     assert frames == ['Frontal Pole', 'Insular Cortex']
     assert json.loads((out / dseg['lut']).read_text())['I'] == [0, 1, 2]
+
+
+def test_unsafe_names_are_skipped(tmp_path):
+    """Identifiers and paths that could escape folders or break copyable commands."""
+    import zipfile
+
+    from tfgallery.sources import SkeletonSource
+
+    path = tmp_path / 'skel.zip'
+    with zipfile.ZipFile(path, 'w') as archive:
+        archive.writestr('tpl-../index.md', 'overwrite the home page')
+        archive.writestr("tpl-Ev'il/tpl-Ev'il_T1w.nii.gz", '')
+        archive.writestr('tpl-Ok/$(touch pwned)/tpl-Ok_T1w.nii.gz', '')
+        archive.writestr('tpl-Ok/../escape.json', '{}')
+        archive.writestr('tpl-Ok/tpl-Ok_res-1_T1w.nii.gz', '')
+        archive.writestr('tpl-Ok/cohort-1/tpl-Ok_cohort-1_T1w.nii.gz', '')
+        archive.writestr('tpl-Ok/tpl-Ok_from-A+B_mode-image_xfm.h5', '')
+    templates = SkeletonSource(path, list_s3=False).templates()
+    assert [t.id for t in templates] == ['Ok']
+    assert templates[0].paths == [
+        'cohort-1/tpl-Ok_cohort-1_T1w.nii.gz',
+        'tpl-Ok_from-A+B_mode-image_xfm.h5',
+        'tpl-Ok_res-1_T1w.nii.gz',
+    ]
+
+
+def test_odd_metadata_does_not_break_the_build(tmp_path):
+    """Malformed cohort/resolution fields are dropped, not fatal."""
+    from tfgallery.citations import CitationCache
+
+    description = json.dumps(
+        {
+            'Identifier': 'Odd',
+            'cohort': {'1': {'age': [None, 8], 'units': ['weeks']}, '2': {'age': ['birth', '8']}},
+            'res': {'01': {'zooms': 1, 'shape': 'big'}},
+            'Species': ['Homo sapiens'],
+            'ReferencesAndLinks': 'https://doi.org/10.1000/abc',
+        }
+    )
+    tpl = TemplateFiles(
+        id='Odd',
+        paths=['template_description.json', 'tpl-Odd_res-01_T1w.nii.gz'],
+        texts={'template_description.json': description},
+        data_base_url='https://example.org/tpl-Odd/',
+    )
+    record = build_template(tpl, CitationCache(None), tmp_path, offline=True)
+    assert [c['age'] for c in record['cohorts']] == [None, None]
+    assert record['age'] == '2 cohorts'
+    assert record['resolutions'][0]['zooms'] is None
+    assert record['resolutions'][0]['label'] == 'res-01'

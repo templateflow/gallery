@@ -34,14 +34,14 @@ async function main() {
   wireFilePanel();
   wireOverview();
 
-  let Niivue;
+  let niivue;
   try {
-    ({ Niivue } = await import(root.dataset.tfgNiivue));
+    niivue = await import(root.dataset.tfgNiivue);
   } catch (error) {
     message(`The viewer could not be loaded (${error.message}).`);
     return;
   }
-  const viewer = new Viewer(Niivue, root.querySelector('.tfg-canvas'), state.data, dataUrl);
+  const viewer = new Viewer(niivue, root.querySelector('.tfg-canvas'), state.data, dataUrl);
   state.viewer = viewer;
   try {
     await viewer.init();
@@ -154,7 +154,8 @@ function selectVariant(file) {
 
 function setupVariants(view) {
   const variants = view.variants || [];
-  if (variants.length < 2) return;
+  if (variants.length < 2 || state.variantsReady) return;
+  state.variantsReady = true;
   const base = variants.find((v) => v.path === view.layers[0]) || variants[0];
   for (const key of ['res', 'cohort']) {
     const values = [...new Set(variants.map((v) => v[key]).filter((v) => v !== null))];
@@ -176,15 +177,14 @@ async function switchVariant() {
     || variants.find((v) => cohort === null || v.cohort === cohort);
   if (!target) return;
   const paths = new Set(variants.map((v) => v.path));
-  const current = state.viewer.layers.find((l) => l.file && paths.has(l.file.path));
   const file = state.files.get(target.path);
-  if (!file || (current && current.file.path === file.path)) return;
+  if (!file || file.missing) return;
   if (!(await allowed([file]))) return;
   message(`Loading ${shortName(file.name, state.data.id)}…`);
   try {
-    if (current) await state.viewer.replace(current, file);
-    else await state.viewer.add(file, { index: 0 });
-    clearMessage();
+    // Decided inside the viewer's queue: quick successive changes cannot interleave
+    await state.viewer.showVariant(paths, file);
+    if (state.viewer.wantedVariant === file.path) clearMessage();
   } catch (error) {
     message(`Could not load ${file.name}: ${error.message || error}`);
   }
@@ -355,7 +355,8 @@ function writeHash() {
   const viewer = state.viewer;
   if (!viewer) return;
   const layers = viewer.layers.filter((l) => l.file).map((l) => {
-    const parts = [encodeURIComponent(l.file.path), Number(l.opacity.toFixed(2))];
+    // encodeURIComponent leaves '~' alone: escape it, it separates the fields
+    const parts = [encodeURIComponent(l.file.path).replace(/~/g, '%7E'), Number(l.opacity.toFixed(2))];
     if (l.kind === 'volume' && l.colormap !== 'labels') parts.push(l.colormap);
     else parts.push('');
     if (l.nFrames > 1 && l.frame) parts.push(l.frame);
@@ -377,10 +378,16 @@ function parseHash() {
   if (!hash.includes('layers=')) return null;
   const params = new URLSearchParams(hash.replace(/&layers=.*$/, ''));
   const raw = hash.match(/(?:^|&)layers=([^&]*)/)?.[1] || '';
-  const layers = raw.split(',').filter(Boolean).map((item) => {
+  const layers = raw.split(',').filter(Boolean).flatMap((item) => {
     const [path, opacity, colormap, frame] = item.split('~');
-    return { path: decodeURIComponent(path), opacity: opacity === undefined ? undefined : Number(opacity),
-      colormap: colormap || undefined, frame: frame ? Number(frame) : 0 };
+    let decoded;
+    try {
+      decoded = decodeURIComponent(path);
+    } catch {
+      return []; // malformed link (e.g. truncated when pasted): skip that layer
+    }
+    return [{ path: decoded, opacity: opacity === undefined ? undefined : Number(opacity),
+      colormap: colormap || undefined, frame: frame ? Number(frame) : 0 }];
   });
   const xyz = params.get('xyz')?.split(',').map(Number);
   return { view: params.get('view'), xyz: xyz && xyz.length === 3 && xyz.every(Number.isFinite) ? xyz : null, layers };
@@ -403,6 +410,9 @@ async function restore(saved) {
     }
     if (saved.view) state.viewer.setView(saved.view);
     if (saved.xyz) state.viewer.setCrosshair(saved.xyz);
+    const variants = new Set((state.data.default?.variants || []).map((v) => v.path));
+    const shown = state.viewer.layers.find((l) => l.file && variants.has(l.file.path));
+    if (shown) selectVariant(shown.file);
   } finally {
     state.restoring = false;
   }
@@ -449,9 +459,11 @@ function wireHover() {
 }
 
 function wireDropzone() {
-  const ours = (event) => event.dataTransfer && Array.from(event.dataTransfer.types).includes(MIME);
+  const types = (event) => Array.from(event.dataTransfer?.types || []);
+  const ours = (event) => types(event).includes(MIME);
+  const local = (event) => !ours(event) && types(event).includes('Files');
   stage.addEventListener('dragover', (event) => {
-    if (!ours(event)) return;
+    if (!ours(event) && !local(event)) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'copy';
     stage.classList.add('is-over');
@@ -462,11 +474,28 @@ function wireDropzone() {
   // Capture phase: our drops never reach niivue's own (local file) drop handler
   stage.addEventListener('drop', (event) => {
     stage.classList.remove('is-over');
-    if (!ours(event)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    addFromPanel(event.dataTransfer.getData(MIME));
+    if (ours(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      addFromPanel(event.dataTransfer.getData(MIME));
+    } else if (local(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      addLocalFiles([...event.dataTransfer.files]);
+    }
   }, true);
+}
+
+async function addLocalFiles(files) {
+  if (!files.length) return;
+  message(`Loading ${files.map((f) => f.name).join(', ')}\u2026`);
+  try {
+    await state.viewer.addLocal(files);
+    clearMessage();
+  } catch (error) {
+    console.error(error);
+    message(`Could not open ${files.map((f) => f.name).join(', ')}: ${error.message || error}`);
+  }
 }
 
 // --- File panel ----------------------------------------------------------------------

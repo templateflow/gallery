@@ -201,6 +201,17 @@ def section(f: FileName) -> str:
 # --- Metadata --------------------------------------------------------------------------
 
 
+def _numbers(value: Any, length: int | None = None) -> list[float] | None:
+    """``value`` as a list of numbers (of the given length), or None if it is not one."""
+    if not isinstance(value, list) or not value:
+        return None
+    if length is not None and len(value) != length:
+        return None
+    if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in value):
+        return None
+    return list(value)
+
+
 def _resolutions(md: dict[str, Any], files: list[FileName]) -> list[dict[str, Any]]:
     res = md.get('res')
     out = []
@@ -208,13 +219,13 @@ def _resolutions(md: dict[str, Any], files: list[FileName]) -> list[dict[str, An
         for key, spec in res.items():
             if not isinstance(spec, dict):
                 continue
-            zooms = spec.get('zooms')
+            zooms = _numbers(spec.get('zooms'))
             out.append(
                 {
                     'id': str(key),
                     'zooms': zooms,
-                    'shape': spec.get('shape'),
-                    'origin': spec.get('origin'),
+                    'shape': _numbers(spec.get('shape')),
+                    'origin': _numbers(spec.get('origin')),
                     'label': _zooms_label(zooms) or f'res-{key}',
                 }
             )
@@ -224,13 +235,13 @@ def _resolutions(md: dict[str, Any], files: list[FileName]) -> list[dict[str, An
             {'id': v, 'zooms': None, 'shape': None, 'origin': None, 'label': f'res-{v}'}
             for v in values
         ]
-        zooms = md.get('zooms')
+        zooms = _numbers(md.get('zooms'))
         if not out and zooms:
             out = [
                 {
                     'id': None,
                     'zooms': zooms,
-                    'shape': md.get('shape'),
+                    'shape': _numbers(md.get('shape')),
                     'origin': None,
                     'label': _zooms_label(zooms),
                 }
@@ -264,12 +275,12 @@ def _cohorts(md: dict[str, Any]) -> list[dict[str, Any]]:
     out = []
     for key, spec in cohorts.items():
         spec = spec if isinstance(spec, dict) else {}
-        age = spec.get('age')
+        units = spec.get('units')
         out.append(
             {
                 'id': str(key),
-                'age': age if isinstance(age, list) else None,
-                'units': spec.get('units'),
+                'age': _numbers(spec.get('age'), 2),
+                'units': units if isinstance(units, str) else None,
                 'extra': {k: v for k, v in spec.items() if k not in ('age', 'units')},
             }
         )
@@ -653,7 +664,11 @@ def build_index(
     records = []
     for tpl in templates:
         LOGGER.info('Indexing %s (%d files)', tpl.id, len(tpl.paths))
-        record = build_template(tpl, cache, out_dir, offline=True)
+        try:
+            record = build_template(tpl, cache, out_dir, offline=True)
+        except Exception:  # one broken template must not take the whole site down
+            LOGGER.exception('%s: skipped, its metadata could not be indexed', tpl.id)
+            continue
         if record['thumbnail_source']:
             record['thumbnail_etag'] = tpl.etags.get(record['thumbnail_source'])
         records.append(record)

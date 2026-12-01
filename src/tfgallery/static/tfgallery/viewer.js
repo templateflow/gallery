@@ -92,20 +92,26 @@ function hsv(h, s, v) {
 }
 
 export class Viewer {
-  constructor(Niivue, canvas, data, dataUrl) {
+  /** ``mod`` is the niivue ES module (Niivue, NVImage, NVMesh...). */
+  constructor(mod, canvas, data, dataUrl) {
+    this.mod = mod;
     this.data = data;
     this.dataUrl = dataUrl;
     this.canvas = canvas;
     this.layers = [];
     this.view = 'mpr';
     this.location = null;
-    this.busy = 0;
     this.listeners = new Set();
-    this.nv = new Niivue({
+    // Scene changes run one at a time (niivue's lists are not safe under overlapping
+    // loads/removals); ``pending`` holds the paths still loading.
+    this.queue = Promise.resolve();
+    this.pending = new Set();
+    this.nv = new mod.Niivue({
       backColor: [0, 0, 0, 1],
       crosshairColor: [1, 0.3, 0.3, 1],
       show3Dcrosshair: true,
-      dragAndDropEnabled: true,
+      // niivue's own drop handler replaces the whole scene: the page adds local files instead
+      dragAndDropEnabled: false,
       isResizeCanvas: true,
       multiplanarLayout: 2, // MULTIPLANAR_TYPE.GRID: 2x2, fills a wide canvas
       multiplanarShowRender: 1, // SHOW_RENDER.ALWAYS: 3D render in the fourth panel
@@ -119,9 +125,13 @@ export class Viewer {
       this.location = location;
       this.emit('location', location);
     };
-    // Files dropped from the user's computer are loaded by niivue itself
-    this.nv.onImageLoaded = () => this.busy || this.adoptUntracked();
-    this.nv.onMeshLoaded = () => this.busy || this.adoptUntracked();
+  }
+
+  /** Run a scene change after the previous ones; returns its result. */
+  run(task) {
+    const result = this.queue.then(task);
+    this.queue = result.catch(() => {});
+    return result;
   }
 
   on(listener) {
@@ -136,45 +146,62 @@ export class Viewer {
     return fileUrl(this.data.base, file.path);
   }
 
+  /** Whether a template file is shown or being loaded. */
   has(path) {
-    return this.layers.some((l) => l.file && l.file.path === path);
+    return this.pending.has(path) || this.layers.some((l) => l.file && l.file.path === path);
   }
 
-  /** Track objects niivue loaded on its own (local files dropped onto the canvas). */
-  adoptUntracked() {
-    const tracked = new Set(this.layers.map((l) => l.obj));
-    let changed = false;
-    for (const obj of [...this.nv.volumes, ...this.nv.meshes]) {
-      if (tracked.has(obj)) continue;
-      const kind = this.nv.volumes.includes(obj) ? 'volume' : 'mesh';
-      this.layers.push({
-        uid: nextUid++, file: null, kind, obj, name: obj.name || 'Local file',
-        opacity: obj.opacity ?? 1, colormap: obj.colormap || 'gray', children: [],
-      });
-      changed = true;
-    }
-    if (changed) this.emit('layers');
+  add(file, options = {}) {
+    if (this.has(file.path)) return Promise.resolve(null);
+    this.pending.add(file.path);
+    return this.run(async () => {
+      try {
+        if (file.kind === 'volume') return await this.addVolume(file, options);
+        if (file.kind === 'mesh') return await this.addMesh(file, options);
+        if (file.kind === 'meshdata') return await this.addMeshData(file, options);
+        throw new Error(`${file.name} cannot be shown in the viewer`);
+      } finally {
+        this.pending.delete(file.path);
+      }
+    });
   }
 
-  async add(file, options = {}) {
-    if (file.kind === 'volume') return this.addVolume(file, options);
-    if (file.kind === 'mesh') return this.addMesh(file, options);
-    if (file.kind === 'meshdata') return this.addMeshData(file, options);
-    throw new Error(`${file.name} cannot be shown in the viewer`);
+  /** Add files from the user's computer on top of the scene. */
+  addLocal(files) {
+    return this.run(async () => {
+      const { NVImage, NVMesh, isMeshExt } = this.mod;
+      for (const file of files) {
+        const isMesh = typeof isMeshExt === 'function'
+          ? isMeshExt(file.name)
+          : /\.(gii|mz3|obj|stl|vtk|ply|off)$/i.test(file.name);
+        const overlay = this.layers.some((l) => l.kind === 'volume');
+        let obj;
+        if (isMesh) {
+          obj = await NVMesh.loadFromFile({ file, gl: this.nv.gl, name: file.name });
+          this.nv.addMesh(obj);
+        } else {
+          obj = await NVImage.loadFromFile({ file, name: file.name });
+          this.nv.addVolume(obj);
+          if (overlay) this.nv.setOpacity(this.nv.getVolumeIndexByID(obj.id), 0.5);
+        }
+        this.layers.push({
+          uid: nextUid++, file: null, local: true, kind: isMesh ? 'mesh' : 'volume', obj,
+          name: file.name, opacity: !isMesh && overlay ? 0.5 : 1,
+          colormap: isMesh ? null : (obj.colormap || 'gray'), children: [],
+          nFrames: obj.nFrame4D || 1, frame: 0,
+        });
+      }
+      if (!this.layers.some((l) => l.kind === 'volume')) this.setView('3d');
+      this.emit('layers');
+    });
   }
 
   async addVolume(file, options = {}) {
     const isBase = !this.layers.some((l) => l.kind === 'volume');
     const style = { ...volumeStyle(file, isBase), ...options };
-    this.busy++;
-    let vol;
-    try {
-      vol = await this.nv.addVolumeFromUrl({
-        url: this.url(file), name: file.name, colormap: style.colormap, opacity: style.opacity,
-      });
-    } finally {
-      this.busy--;
-    }
+    const vol = await this.nv.addVolumeFromUrl({
+      url: this.url(file), name: file.name, colormap: style.colormap, opacity: style.opacity,
+    });
     const layer = {
       uid: nextUid++, file, kind: 'volume', obj: vol, name: file.name,
       opacity: style.opacity, colormap: style.colormap, labels: null, frames: null,
@@ -212,7 +239,6 @@ export class Viewer {
     this.nv.updateGLVolume();
     this.layers.push(layer);
     if (options.index !== undefined) this.moveTo(layer, options.index);
-    this.adoptUntracked();
     this.emit('layers');
     return layer;
   }
@@ -235,16 +261,11 @@ export class Viewer {
       opacity: child.opacity,
       ...(child.file.ext === '.label.gii' ? {} : { colormap: child.colormap }),
     }));
-    this.busy++;
-    try {
-      if (record.obj) this.nv.removeMesh(record.obj);
-      record.obj = await this.nv.addMeshFromUrl({
-        url: this.url(record.file), name: record.name, rgba255: [215, 215, 215, 255],
-        opacity: record.opacity, layers,
-      });
-    } finally {
-      this.busy--;
-    }
+    if (record.obj && this.nv.meshes.includes(record.obj)) this.nv.removeMesh(record.obj);
+    record.obj = await this.nv.addMeshFromUrl({
+      url: this.url(record.file), name: record.name, rgba255: [215, 215, 215, 255],
+      opacity: record.opacity, layers,
+    });
   }
 
   /** Surface data go on a mesh with the same hemi/den/cohort (loaded first if needed). */
@@ -271,10 +292,17 @@ export class Viewer {
     return child;
   }
 
-  async remove(layer) {
-    if (layer.kind === 'volume') this.nv.removeVolume(layer.obj);
-    else if (layer.kind === 'mesh') {
-      this.nv.removeMesh(layer.obj);
+  remove(layer) {
+    return this.run(() => this.removeNow(layer));
+  }
+
+  async removeNow(layer) {
+    if (!this.layers.includes(layer)) return;
+    // niivue splices with indexOf(): removing an object it no longer holds drops another one
+    if (layer.kind === 'volume') {
+      if (this.nv.volumes.includes(layer.obj)) this.nv.removeVolume(layer.obj);
+    } else if (layer.kind === 'mesh') {
+      if (this.nv.meshes.includes(layer.obj)) this.nv.removeMesh(layer.obj);
       this.layers = this.layers.filter((l) => l.parent !== layer);
     } else if (layer.kind === 'meshdata') {
       const parent = layer.parent;
@@ -338,17 +366,48 @@ export class Viewer {
     this.moveTo(layer, volumes.indexOf(layer) + step);
   }
 
-  async replace(layer, file) {
-    const index = this.layers.filter((l) => l.kind === 'volume').indexOf(layer);
-    const { opacity, colormap } = layer;
-    await this.remove(layer);
-    return this.addVolume(file, {
-      opacity, ...(colormap === 'labels' ? {} : { colormap }), index,
+  /**
+   * Show ``file`` in place of whichever of ``paths`` (its resolution/cohort variants) is
+   * shown, or as the background. The latest request wins: superseded ones are skipped, and
+   * what to replace is decided when the change runs, not when it is requested.
+   */
+  showVariant(paths, file) {
+    this.wantedVariant = file.path;
+    return this.run(async () => {
+      if (this.wantedVariant !== file.path) return null;
+      const current = this.layers.find((l) => l.file && paths.has(l.file.path));
+      if (current && current.file.path === file.path) return current;
+      if (!current) return this.addVolume(file, { index: 0 });
+      const index = this.layers.filter((l) => l.kind === 'volume').indexOf(current);
+      const { opacity, colormap } = current;
+      await this.removeNow(current);
+      return this.addVolume(file, {
+        opacity, ...(colormap === 'labels' ? {} : { colormap }), index,
+      });
+    });
+  }
+
+  /** Swap a volume for another file (e.g. another resolution), in the same position. */
+  replace(layer, file) {
+    if (this.has(file.path)) return Promise.resolve(null);
+    this.pending.add(file.path);
+    return this.run(async () => {
+      try {
+        if (!this.layers.includes(layer)) return null;
+        const index = this.layers.filter((l) => l.kind === 'volume').indexOf(layer);
+        const { opacity, colormap } = layer;
+        await this.removeNow(layer);
+        return await this.addVolume(file, {
+          opacity, ...(colormap === 'labels' ? {} : { colormap }), index,
+        });
+      } finally {
+        this.pending.delete(file.path);
+      }
     });
   }
 
   setView(view) {
-    if (!VIEWS[view]) return;
+    if (!Object.hasOwn(VIEWS, view)) return;
     this.view = view;
     this.nv.setSliceType(this.nv[VIEWS[view]]);
     this.emit('state');

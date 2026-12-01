@@ -199,26 +199,26 @@
     {% set py %}from templateflow import api as tflow
 
 # List the files of {{ t.id }}
-tflow.ls('{{ t.id }}')
+tflow.ls({{ t.id | pyrepr }})
 {% if default_file and default_file.snippet %}
 # Download the image shown in the viewer
 {{ default_file.snippet }}
 {% endif %}
 # The template's metadata
-tflow.get_metadata('{{ t.id }}'){% endset %}
+tflow.get_metadata({{ t.id | pyrepr }}){% endset %}
     <div class="tfg-code">{{ copy_button(py) }}<pre><code>{{ py }}</code></pre></div>
 
     <h3>DataLad</h3>
     <p>The TemplateFlow Archive is a <a href="https://www.datalad.org">DataLad</a> dataset; each template is a subdataset.</p>
-    {% set dl %}datalad clone {{ cfg.datalad_url }} templateflow
+    {% set dl %}datalad clone {{ cfg.datalad_url | shquote }} templateflow
 cd templateflow
-datalad get -n tpl-{{ t.id }}
-{% if default_file %}datalad get tpl-{{ t.id }}/{{ default_file.path }}{% else %}datalad get tpl-{{ t.id }}{% endif %}{% endset %}
+datalad get -n {{ ('tpl-' ~ t.id) | shquote }}
+{% if default_file %}datalad get {{ ('tpl-' ~ t.id ~ '/' ~ default_file.path) | shquote }}{% else %}datalad get {{ ('tpl-' ~ t.id) | shquote }}{% endif %}{% endset %}
     <div class="tfg-code">{{ copy_button(dl) }}<pre><code>{{ dl }}</code></pre></div>
     {% else %}
     <p>This template is under review and not yet part of the TemplateFlow Archive.</p>
     {% if t.origin %}
-    {% set dl %}datalad clone {{ t.origin }} tpl-{{ t.id }}{% endset %}
+    {% set dl %}datalad clone {{ t.origin | shquote }} {{ ('tpl-' ~ t.id) | shquote }}{% endset %}
     <div class="tfg-code">{{ copy_button(dl) }}<pre><code>{{ dl }}</code></pre></div>
     {% endif %}
     {% endif %}

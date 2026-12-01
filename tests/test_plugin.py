@@ -44,7 +44,7 @@ def test_profile_content(site):
     html = (site / 'templates' / 'Foo' / 'index.html').read_text()
     assert 'data-tfg-data="../_data/Foo.json"' in html
     assert 'RRID:SCR_000001' in html
-    assert "tflow.ls('Foo')" in html
+    assert 'tflow.ls(&#39;Foo&#39;)' in html
     assert 'datalad get tpl-Foo/tpl-Foo_res-01_T1w.nii.gz' in html
 
 

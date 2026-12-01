@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import shlex
 from importlib import resources
 from pathlib import Path
 from typing import Any
@@ -58,6 +59,9 @@ def _environment() -> jinja2.Environment:
         undefined=jinja2.ChainableUndefined,
     )
     env.filters['filesize'] = filesize
+    # Copyable commands: quote values for the shell and for Python
+    env.filters['shquote'] = lambda v: shlex.quote(str(v))
+    env.filters['pyrepr'] = lambda v: repr(str(v))
     env.filters['tojson_attr'] = lambda v: json.dumps(v, separators=(',', ':'))
     return env
 
