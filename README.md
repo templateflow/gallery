@@ -41,10 +41,13 @@ plugins:
       data_dir: gallery-data
 ```
 
-Templates under review are indexed from local datasets instead:
+Templates under review are indexed from local datasets instead, and their thumbnails
+rendered from the local files:
 
 ```bash
 tfgallery index --dataset reviews/ --data-base-url ../data --out gallery-data
+tfgallery thumbs --index gallery-data/templates.json --out gallery-data/thumbs \
+    --local-root reviews/
 ```
 
 ## Licenses
