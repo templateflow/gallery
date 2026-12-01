@@ -1,0 +1,163 @@
+# Curated license metadata for TemplateFlow templates.
+#
+# REVIEW STATUS: drafted on 2026-12-01 from each template's ``License`` field and LICENSE
+# file. Pending review by the TemplateFlow maintainers; the permission flags summarize
+# the license text and are not legal advice.
+#
+# ``definitions``: licenses, keyed by SPDX id (or ``LicenseRef-*`` for custom ones).
+#   family: public-domain | permissive | attribution | share-alike | noncommercial
+#   commercial / attribution / share_alike / derivatives: what the license allows/requires
+# ``templates``: the license of each template in the Archive (by Identifier).
+#   ``also`` lists further licenses covering a subset of the files.
+#   ``note`` is shown on the profile page (e.g. to flag inconsistencies).
+#   ``license: null`` marks a template whose license could not be determined.
+# ``aliases``: normalized ``License`` strings mapped to definitions, used for templates
+#   not listed under ``templates`` (e.g. templates under review). Only unambiguous,
+#   versioned strings belong here.
+
+definitions:
+  CC0-1.0:
+    label: CC0 1.0
+    family: public-domain
+    url: https://creativecommons.org/publicdomain/zero/1.0/
+    commercial: true
+    attribution: false
+    share_alike: false
+    derivatives: true
+  CC-BY-4.0:
+    label: CC BY 4.0
+    family: attribution
+    url: https://creativecommons.org/licenses/by/4.0/
+    commercial: true
+    attribution: true
+    share_alike: false
+    derivatives: true
+  CC-BY-SA-4.0:
+    label: CC BY-SA 4.0
+    family: share-alike
+    url: https://creativecommons.org/licenses/by-sa/4.0/
+    commercial: true
+    attribution: true
+    share_alike: true
+    derivatives: true
+  CC-BY-NC-3.0:
+    label: CC BY-NC 3.0
+    family: noncommercial
+    url: https://creativecommons.org/licenses/by-nc/3.0/
+    commercial: false
+    attribution: true
+    share_alike: false
+    derivatives: true
+  CC-BY-NC-4.0:
+    label: CC BY-NC 4.0
+    family: noncommercial
+    url: https://creativecommons.org/licenses/by-nc/4.0/
+    commercial: false
+    attribution: true
+    share_alike: false
+    derivatives: true
+  CC-BY-NC-SA-4.0:
+    label: CC BY-NC-SA 4.0
+    family: noncommercial
+    url: https://creativecommons.org/licenses/by-nc-sa/4.0/
+    commercial: false
+    attribution: true
+    share_alike: true
+    derivatives: true
+  GPL-2.0-only:
+    label: GPL-2.0
+    family: share-alike
+    url: https://spdx.org/licenses/GPL-2.0-only.html
+    commercial: true
+    attribution: true
+    share_alike: true
+    derivatives: true
+  LicenseRef-MNI:
+    label: MNI license
+    family: permissive
+    url: null
+    summary: >-
+      Use, copy, modify and distribute for any purpose and without fee, provided the
+      copyright notice appears in all copies.
+    commercial: true
+    attribution: true
+    share_alike: false
+    derivatives: true
+
+templates:
+  Fischer344:
+    license: CC-BY-NC-SA-4.0
+    note: The template has no LICENSE file; the license comes from template_description.json.
+  MNI152Lin:
+    license: LicenseRef-MNI
+    also:
+      - license: GPL-2.0-only
+        scope: Files with the desc-SPM12 entity (curated from SPM12)
+  MNI152NLin2009aAsym: {license: LicenseRef-MNI}
+  MNI152NLin2009aSym: {license: LicenseRef-MNI}
+  MNI152NLin2009bAsym: {license: LicenseRef-MNI}
+  MNI152NLin2009bSym: {license: LicenseRef-MNI}
+  MNI152NLin2009cAsym: {license: LicenseRef-MNI}
+  MNI152NLin2009cSym: {license: LicenseRef-MNI}
+  MNI152NLin6Asym:
+    license: null
+    note: >-
+      template_description.json says "See LICENSE file", but the template has no LICENSE
+      file.
+  MNI152NLin6Sym: {license: LicenseRef-MNI}
+  MNI305: {license: LicenseRef-MNI}
+  MNIColin27: {license: LicenseRef-MNI}
+  MNIInfant: {license: LicenseRef-MNI}
+  MNIPediatricAsym:
+    license: LicenseRef-MNI
+    note: template_description.json describes this license as "MIT-derived".
+  MouseIn:
+    license: CC-BY-NC-SA-4.0
+    note: >-
+      template_description.json says CC BY-NC-SA 4.0, but the LICENSE file is CC BY-SA 4.0
+      (no NonCommercial clause). The stricter terms are shown until this is resolved.
+  NKI:
+    license: CC-BY-4.0
+    note: The template has no LICENSE file; the license comes from template_description.json.
+  NMT31Sym: {license: CC0-1.0}
+  OASIS30ANTs:
+    license: CC-BY-4.0
+    note: The template has no LICENSE file; the license comes from template_description.json.
+  PNC: {license: CC-BY-4.0}
+  RESILIENT: {license: CC-BY-4.0}
+  SUIT:
+    license: CC-BY-NC-3.0
+    note: >-
+      The LICENSE file states CC BY-NC 3.0 Unported and also includes a permissive
+      "for any purpose" paragraph; the NonCommercial terms are shown.
+  UNCInfant: {license: CC-BY-4.0}
+  VALiDATe29: {license: CC-BY-4.0}
+  WHS: {license: CC-BY-NC-SA-4.0}
+  dhcpAsym: {license: CC-BY-4.0}
+  dhcpSym: {license: CC-BY-4.0}
+  dhcpVol: {license: CC-BY-4.0}
+  fsLR:
+    license: null
+    note: >-
+      template_description.json says "See LICENSE file", but the template has no LICENSE
+      file.
+  fsaverage:
+    license: null
+    note: >-
+      template_description.json says "See LICENSE file", but the template has no LICENSE
+      file.
+  onavg: {license: CC0-1.0}
+
+aliases:
+  cc0: CC0-1.0
+  cc0 1 0: CC0-1.0
+  cc0 1 0 universal: CC0-1.0
+  cc by 4 0: CC-BY-4.0
+  cc by 4 0 international: CC-BY-4.0
+  cc by sa 4 0: CC-BY-SA-4.0
+  cc by sa 4 0 international: CC-BY-SA-4.0
+  cc by nc 4 0: CC-BY-NC-4.0
+  cc by nc 4 0 international: CC-BY-NC-4.0
+  cc by nc sa 4 0: CC-BY-NC-SA-4.0
+  cc by nc sa 4 0 international: CC-BY-NC-SA-4.0
+  cc by nc 3 0: CC-BY-NC-3.0

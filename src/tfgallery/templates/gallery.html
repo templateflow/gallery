@@ -1,0 +1,61 @@
+{% from '_macros.html' import license_badge %}
+<div class="tfg tfg-gallery" data-tfg-gallery>
+  {% if cfg.banner %}<p class="tfg-banner">{{ cfg.banner }}</p>{% endif %}
+  <h1>{{ cfg.title }}</h1>
+  {% if cfg.intro %}<p class="tfg-intro">{{ cfg.intro }}</p>{% endif %}
+
+  <form class="tfg-filters" role="search" onsubmit="return false">
+    <input type="search" name="q" placeholder="Search templates, authors, atlases&hellip;" aria-label="Search templates" autocomplete="off">
+    <label>Species
+      <select name="species"><option value="">All</option>
+        {% for v in facets.species %}<option>{{ v }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Modality
+      <select name="modality"><option value="">All</option>
+        {% for v in facets.modality %}<option>{{ v }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>License
+      <select name="license"><option value="">All</option>
+        {% for v in facets.license %}<option value="{{ v }}">{{ v | replace('-', ' ') | capitalize }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="tfg-check"><input type="checkbox" name="atlases" value="1"> Has atlases</label>
+    <output class="tfg-count" aria-live="polite"></output>
+  </form>
+
+  <div class="tfg-cards">
+    {% for t in templates %}
+    {% set modality = (t.modalities | join(' ')) ~ (' Surface' if t.kind != 'volume' else '') %}
+    <article class="tfg-card"
+             data-species="{{ t.species_common or 'Unknown' }}"
+             data-modality="{{ modality | trim }}"
+             data-license="{{ t.license.family }}"
+             data-atlases="{{ t.atlases | length }}"
+             data-search="{{ [t.id, t.name, t.species or '', t.species_common or '', t.authors | join(' '), t.atlases | map(attribute='family') | join(' ')] | join(' ') | lower }}">
+      <a class="tfg-card__link" href="{{ urls.profile(t.id) }}">
+        <span class="tfg-card__thumb">
+          {% set thumb = urls.thumb(t.id) %}
+          {% if thumb %}<img src="{{ thumb }}" alt="" loading="lazy" width="200" height="200">{% endif %}
+        </span>
+        <span class="tfg-card__body">
+          <strong class="tfg-card__id">{{ t.id }}</strong>
+          <span class="tfg-card__name">{{ t.name }}</span>
+          <span class="tfg-card__meta">
+            {{ t.species_common or 'Unknown species' }} &middot;
+            {% if t.modalities %}{{ t.modalities | join(', ') }}{% endif %}{% if t.kind != 'volume' %}{{ ', ' if t.modalities else '' }}Surfaces{% endif %}
+          </span>
+          <span class="tfg-card__meta">
+            {% if t.atlases %}{{ t.atlases | length }} atlas{{ 'es' if t.atlases | length != 1 else '' }}{% else %}No atlases{% endif %}
+            {% if t.cohorts %} &middot; {{ t.cohorts | length }} cohorts{% endif %}
+          </span>
+          {{ license_badge(t.license) }}
+        </span>
+      </a>
+    </article>
+    {% endfor %}
+  </div>
+  <p class="tfg-empty" hidden>No templates match these filters.</p>
+</div>
+<script type="module" src="{{ urls.static }}/gallery.js"></script>

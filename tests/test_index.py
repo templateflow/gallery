@@ -1,0 +1,132 @@
+"""The gallery index: file classification, default views, snippets, metadata."""
+
+import json
+
+from tfgallery.entities import parse
+from tfgallery.index import build_template, snippet_query
+from tfgallery.sources import TemplateFiles
+
+
+def _row(template, path):
+    return next(f for f in template['files'] if f['path'] == path)
+
+
+def test_index_written(index):
+    data = json.loads((index['dir'] / 'templates.json').read_text())
+    assert [t['id'] for t in data['templates']] == ['Foo', 'Rat', 'Surf']
+    assert data['schema'] == 1
+
+
+def test_default_view_is_the_finest_plain_image(index):
+    foo = index['templates']['Foo']
+    assert foo['default']['kind'] == 'volume'
+    assert foo['default']['layers'] == ['tpl-Foo_res-01_T1w.nii.gz']
+    assert [v['res'] for v in foo['default']['variants']] == ['01', '02']
+    # Thumbnails come from the coarsest resolution
+    assert foo['thumbnail_source'] == 'tpl-Foo_res-02_T1w.nii.gz'
+
+
+def test_default_view_of_surface_templates(index):
+    surf = index['templates']['Surf']
+    assert surf['kind'] == 'surface'
+    assert surf['default'] == {
+        'kind': 'mesh',
+        'layers': [
+            'tpl-Surf_hemi-L_den-164k_inflated.surf.gii',
+            'tpl-Surf_hemi-R_den-164k_inflated.surf.gii',
+        ],
+        'variants': [],
+    }
+    # Thumbnails: left hemisphere, anatomical shape first, coarsest density
+    assert surf['thumbnail_source'] == 'tpl-Surf_hemi-L_den-32k_midthickness.surf.gii'
+
+
+def test_cohorts(index):
+    rat = index['templates']['Rat']
+    assert rat['default']['layers'] == ['cohort-1/tpl-Rat_cohort-1_T2w.nii.gz']
+    assert [v['cohort'] for v in rat['default']['variants']] == ['1', '2']
+    assert rat['age'] == '2 cohorts, 4 to 12 weeks'
+    # Thumbnails use the oldest cohort
+    assert rat['thumbnail_source'] == 'cohort-2/tpl-Rat_cohort-2_T2w.nii.gz'
+
+
+def test_sections_and_sidecars(index):
+    foo = index['templates']['Foo']
+    sections = {f['path']: f['section'] for f in foo['files']}
+    assert sections['tpl-Foo_res-01_T1w.nii.gz'] == 'images'
+    assert sections['tpl-Foo_res-01_desc-brain_mask.nii.gz'] == 'segmentations'
+    assert sections['tpl-Foo_from-Bar_mode-image_xfm.h5'] == 'transforms'
+    assert sections['template_description.json'] == 'other'
+    atlas = _row(foo, 'tpl-Foo_res-02_atlas-Schaefer2018_desc-100Parcels7Networks_dseg.nii.gz')
+    assert atlas['section'] == 'atlases'
+    assert atlas['family'] == 'Schaefer2018'
+    # The shared TSV (no res-) and JSON (no desc-) sidecars apply to every resolution
+    assert atlas['tsv'] == 'tpl-Foo_atlas-Schaefer2018_desc-100Parcels7Networks_dseg.tsv'
+    assert atlas['json'] == 'tpl-Foo_atlas-Schaefer2018_dseg.json'
+    # Attached sidecars are not listed on their own
+    assert atlas['tsv'] not in sections
+    assert foo['atlases'][0]['family'] == 'Schaefer2018'
+    assert foo['atlases'][0]['meta']['Name'] == 'Schaefer 2018'
+
+
+def test_label_tables(index):
+    foo = index['templates']['Foo']
+    atlas = _row(foo, 'tpl-Foo_res-01_atlas-Schaefer2018_desc-100Parcels7Networks_dseg.nii.gz')
+    cmap = json.loads((index['dir'] / atlas['lut']).read_text())
+    assert cmap['I'] == [0, 1, 2, 3]  # index 0 prepended, transparent
+    assert cmap['A'][0] == 0
+    assert cmap['labels'][1:] == ['Vis_1', 'Vis_2', 'SomMot_1']
+    assert (cmap['R'][1], cmap['G'][1], cmap['B'][1]) == (0x78, 0x11, 0x80)
+
+    rat = index['templates']['Rat']
+    cmap = json.loads(
+        (index['dir'] / _row(rat, 'tpl-Rat_atlas-v4_dseg.nii.gz')['lut']).read_text()
+    )
+    assert dict(zip(cmap['I'], cmap['labels'], strict=True))[96] == 'Right Cortex'
+
+
+def test_snippets_are_unambiguous(index):
+    foo = index['templates']['Foo']
+    t1w = _row(foo, 'tpl-Foo_res-01_T1w.nii.gz')
+    assert t1w['snippet'] == (
+        "tflow.get('Foo', resolution=1, desc=None, suffix='T1w', extension='.nii.gz')"
+    )
+    xfm = _row(foo, 'tpl-Foo_from-Bar_mode-image_xfm.h5')
+    assert "**{'from': 'Bar'}" in xfm['snippet']
+    assert _row(foo, 'template_description.json')['snippet'] == "tflow.get_metadata('Foo')"
+
+
+def test_snippet_query_minimal():
+    files = [parse(p) for p in ('tpl-X_res-01_T1w.nii.gz', 'tpl-X_res-02_T1w.nii.gz')]
+    assert snippet_query(files[0], files) == {'res': '01'}
+
+
+def test_metadata(index):
+    foo = index['templates']['Foo']
+    assert foo['rrid'] == {
+        'id': 'RRID:SCR_000001',
+        'url': 'https://scicrunch.org/resolver/RRID:SCR_000001',
+    }
+    assert [r['label'] for r in foo['resolutions']] == ['1 mm', '2 mm']
+    assert foo['modalities'] == ['T1w', 'T2w']
+    assert foo['license']['text'].startswith('Attribution 4.0')
+    assert foo['references'][0]['doi'] == '10.1000/xyz123'
+    assert foo['references'][1]['doi'] is None
+    rat = index['templates']['Rat']
+    assert rat['species_common'] == 'Rat'
+    assert rat['license']['id'] == 'CC-BY-NC-SA-4.0'
+
+
+def test_missing_files(tmp_path):
+    from tfgallery.citations import CitationCache
+
+    tpl = TemplateFiles(
+        id='Foo',
+        paths=['tpl-Foo_res-01_T1w.nii.gz', 'tpl-Foo_res-02_T1w.nii.gz'],
+        available={'tpl-Foo_res-02_T1w.nii.gz'},
+        data_base_url='https://example.org/tpl-Foo/',
+    )
+    record = build_template(tpl, CitationCache(None), tmp_path, offline=True)
+    assert record['default']['layers'] == ['tpl-Foo_res-02_T1w.nii.gz']
+    assert record['n_missing'] == 1
+    assert _row(record, 'tpl-Foo_res-01_T1w.nii.gz')['missing'] is True

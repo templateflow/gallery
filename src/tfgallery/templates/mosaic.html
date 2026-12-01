@@ -1,0 +1,21 @@
+<figure class="tfg tfg-mosaic">
+  <div class="tfg-mosaic__grid">
+    {% for key, title, items in groups %}
+    {% for t in items %}
+    {% set thumb = urls.thumb(t.id) %}
+    {% if thumb %}
+    <a class="tfg-tile tfg-tile--{{ key }}" href="{{ urls.profile(t.id) }}" title="{{ t.id }}: {{ t.name }}">
+      <span class="tfg-tile__label">{{ t.id[3:] if key == 'mni' and t.id != 'MNI305' else t.id }}</span>
+      <img src="{{ thumb }}" alt="{{ t.id }}" loading="lazy" width="160" height="160">
+    </a>
+    {% endif %}
+    {% endfor %}
+    {% endfor %}
+  </div>
+  <figcaption>
+    <span class="tfg-legend tfg-legend--mni">MNI portfolio</span>
+    <span class="tfg-legend tfg-legend--other">Other templates</span>
+    Click a template to open its profile.
+    {% if figure %}Download the figure as <a href="{{ figure }}.png" download>PNG</a> or <a href="{{ figure }}.svg" download>SVG</a>.{% endif %}
+  </figcaption>
+</figure>

@@ -1,0 +1,18 @@
+{% macro license_badge(lic) %}
+<span class="tfg-lic tfg-lic--{{ lic.family }}" title="{{ lic.raw or lic.label }}">{{ lic.label }}</span>
+{%- endmacro %}
+
+{% macro permissions(lic) %}
+{% if lic.family != 'unreviewed' %}
+<ul class="tfg-perms" aria-label="What the license allows">
+  <li class="{{ 'is-yes' if lic.derivatives else 'is-no' }}">{{ '✓' if lic.derivatives else '✗' }} Modify &amp; share</li>
+  <li class="{{ 'is-yes' if lic.commercial else 'is-no' }}">{{ '✓' if lic.commercial else '✗' }} Commercial use</li>
+  {% if lic.attribution %}<li class="is-req">Attribution required</li>{% endif %}
+  {% if lic.share_alike %}<li class="is-req">Share-alike</li>{% endif %}
+</ul>
+{% endif %}
+{%- endmacro %}
+
+{% macro copy_button(text, label='Copy') %}
+<button type="button" class="tfg-btn tfg-btn--small" data-copy="{{ text }}" title="Copy to the clipboard">{{ label }}</button>
+{%- endmacro %}

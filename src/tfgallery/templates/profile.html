@@ -1,0 +1,249 @@
+{% from '_macros.html' import license_badge, permissions, copy_button %}
+{% set lic = t.license %}
+{% set default_file = (t.files | selectattr('path', 'equalto', t.default.layers[0]) | first) if t.default else None %}
+<div class="tfg tfg-profile" id="tfg-profile"
+     data-tfg-data="{{ urls.data }}/{{ t.id }}.json"
+     data-tfg-niivue="{{ cfg.niivue_url }}">
+  {% if cfg.banner %}<p class="tfg-banner">{{ cfg.banner }}</p>{% endif %}
+
+  <header class="tfg-head">
+    <div class="tfg-head__titles">
+      <p class="tfg-crumbs"><a href="{{ urls.gallery }}">{{ cfg.title }}</a> /</p>
+      <h1 class="tfg-head__id">{{ t.id }}</h1>
+      <p class="tfg-head__name">{{ t.name }}</p>
+    </div>
+    <div class="tfg-head__license">
+      <button type="button" class="tfg-lic-button" data-dialog="tfg-license" title="Read the license">
+        <span class="tfg-lic-button__k">License</span>
+        {{ license_badge(lic) }}
+      </button>
+      {{ permissions(lic) }}
+    </div>
+  </header>
+
+  <ul class="tfg-facts">
+    {% if t.species %}
+    <li><span class="tfg-k">Species</span> <em>{{ t.species }}</em>{% if t.species_common and t.species_common != t.species %} ({{ t.species_common }}){% endif %}{% if t.age %}<span class="tfg-sep">&middot;</span>{{ t.age }}{% endif %}</li>
+    {% endif %}
+    <li><span class="tfg-k">Data</span>
+      {% if t.modalities %}{{ t.modalities | join(', ') }}{% endif %}{% if t.kind != 'volume' %}{{ ', ' if t.modalities else '' }}surfaces{% endif %}
+      {% if t.resolutions %}<span class="tfg-sep">&middot;</span>{{ t.resolutions | map(attribute='label') | join(', ') }}{% endif %}
+    </li>
+    {% if t.rrid %}<li><a href="{{ t.rrid.url }}" rel="noopener">{{ t.rrid.id }}</a></li>{% endif %}
+    {% if t.updated and t.updated.date %}<li><span class="tfg-k">Updated</span> <time datetime="{{ t.updated.date }}">{{ t.updated.date[:10] }}</time></li>{% endif %}
+  </ul>
+
+  <div class="tfg-workspace">
+    <section class="tfg-viewer" aria-label="Viewer">
+      <div class="tfg-toolbar">
+        <div class="tfg-seg" role="group" aria-label="View">
+          <button type="button" data-view="mpr" aria-pressed="true">Multiplanar</button>
+          <button type="button" data-view="ax" aria-pressed="false">Axial</button>
+          <button type="button" data-view="cor" aria-pressed="false">Coronal</button>
+          <button type="button" data-view="sag" aria-pressed="false">Sagittal</button>
+          <button type="button" data-view="3d" aria-pressed="false">3D</button>
+        </div>
+        <label class="tfg-variant" hidden>Resolution <select data-variant="res"></select></label>
+        <label class="tfg-variant" hidden>Cohort <select data-variant="cohort"></select></label>
+        <button type="button" class="tfg-btn" data-action="share" title="Copy a link that reopens this view">Share view</button>
+      </div>
+      <div class="tfg-stage" data-dropzone>
+        <canvas class="tfg-canvas"></canvas>
+        <div class="tfg-stage__msg" role="status" hidden></div>
+        <div class="tfg-stage__drop" aria-hidden="true">Drop to add as a layer</div>
+        <noscript><p class="tfg-stage__msg">The viewer needs JavaScript.</p></noscript>
+      </div>
+      <div class="tfg-readout" aria-live="polite">
+        <span class="tfg-readout__coords">Click the image to place the crosshair.</span>
+        <button type="button" class="tfg-btn tfg-btn--small" data-action="copy-coords" hidden>Copy</button>
+        <ul class="tfg-readout__values"></ul>
+      </div>
+      <div class="tfg-layers">
+        <h2 class="tfg-h3">Layers</h2>
+        <ol class="tfg-layers__list"></ol>
+        <p class="tfg-hint">Drag files from the panel into the viewer, or use their <b>+</b> button. You can also drop files from your computer.</p>
+      </div>
+    </section>
+
+    <aside class="tfg-files" aria-label="Files">
+      <div class="tfg-files__head">
+        <h2 class="tfg-h3">Files <small>{{ t.n_files }}{% if t.total_size %} &middot; {{ t.total_size | filesize }}{% endif %}</small></h2>
+        {% if t.n_missing %}<p class="tfg-note tfg-hint">{{ t.n_missing }} file{{ 's are' if t.n_missing != 1 else ' is' }} listed in the archive but not available for direct download (marked <i>missing</i>).</p>{% endif %}
+        <input type="search" class="tfg-files__filter" placeholder="Filter files&hellip;" aria-label="Filter files">
+      </div>
+      <div class="tfg-files__list"><p class="tfg-hint">Loading the file list&hellip;</p></div>
+    </aside>
+  </div>
+
+  <nav class="tfg-tabs" aria-label="Sections">
+    <a href="#overview">Overview</a>
+    <a href="#publications">Publications</a>
+    <a href="#get-it">Get it</a>
+  </nav>
+
+  <section id="overview" class="tfg-section">
+    <h2>Overview</h2>
+    {% if t.description %}<p>{{ t.description }}</p>{% endif %}
+    <dl class="tfg-dl">
+      {% if t.authors %}<dt>Authors</dt><dd>{{ t.authors | join(', ') }}</dd>{% endif %}
+      {% if t.curators %}<dt>Curators</dt><dd>{{ t.curators | join(', ') }}</dd>{% endif %}
+      <dt>License</dt>
+      <dd>
+        {{ license_badge(lic) }}
+        {% if lic.url %}<a href="{{ lic.url }}" rel="noopener">{{ lic.id }}</a>{% endif %}
+        {% if lic.summary %}<br>{{ lic.summary }}{% endif %}
+        {% for extra in lic.also %}<br>{{ extra.scope }}: {{ license_badge(extra) }}{% endfor %}
+        {% if lic.note %}<br><span class="tfg-note">{{ lic.note }}</span>{% endif %}
+        {% if lic.raw and lic.raw != lic.label %}<br><span class="tfg-muted">As stated in template_description.json: &ldquo;{{ lic.raw }}&rdquo;</span>{% endif %}
+        <br><button type="button" class="tfg-link" data-dialog="tfg-license">Read the full license</button>
+      </dd>
+      {% if t.species %}<dt>Species</dt><dd><em>{{ t.species }}</em></dd>{% endif %}
+      {% if t.rrid %}<dt>RRID</dt><dd><a href="{{ t.rrid.url }}" rel="noopener">{{ t.rrid.id }}</a></dd>{% endif %}
+      {% if t.funding %}<dt>Funding</dt><dd>{{ t.funding | join('; ') }}</dd>{% endif %}
+      {% if t.acknowledgements %}<dt>Acknowledgements</dt><dd>{{ t.acknowledgements }}</dd>{% endif %}
+      {% if t.version %}<dt>Version</dt><dd>{{ t.version }}</dd>{% endif %}
+      {% if t.atlases %}
+      <dt>Atlases</dt>
+      <dd>{% for a in t.atlases %}<button type="button" class="tfg-chip" data-focus-family="{{ a.family }}">{{ a.family }} <small>{{ a.files | length }}</small></button> {% endfor %}</dd>
+      {% endif %}
+    </dl>
+
+    {% if t.resolutions and t.resolutions[0].zooms %}
+    <h3>Resolutions</h3>
+    <div class="tfg-table-wrap">
+      <table class="tfg-table">
+        <thead><tr><th scope="col">res</th><th scope="col">Voxel size (mm)</th><th scope="col">Grid</th><th scope="col">Origin (mm)</th></tr></thead>
+        <tbody>
+          {% for r in t.resolutions %}
+          <tr><td><code>{{ 'res-' ~ r.id if r.id else '' }}</code></td>
+              <td>{{ r.zooms | join(' × ') if r.zooms else '' }}</td>
+              <td>{{ r.shape | join(' × ') if r.shape else '' }}</td>
+              <td>{{ r.origin | join(', ') if r.origin else '' }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+
+    {% if t.cohorts %}
+    <h3>Cohorts</h3>
+    <div class="tfg-table-wrap">
+      <table class="tfg-table">
+        <thead><tr><th scope="col">cohort</th><th scope="col">Age</th><th scope="col">Other</th></tr></thead>
+        <tbody>
+          {% for c in t.cohorts %}
+          <tr><td><code>cohort-{{ c.id }}</code></td>
+              <td>{% if c.age %}{{ c.age | join(' to ') }} {{ c.units or '' }}{% endif %}</td>
+              <td>{% for k, v in c.extra.items() %}{{ k }}: {{ v }}{{ '; ' if not loop.last else '' }}{% endfor %}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+
+    {% if t.changes %}
+    <details class="tfg-details">
+      <summary>Changes</summary>
+      <pre class="tfg-pre">{{ t.changes }}</pre>
+    </details>
+    {% endif %}
+  </section>
+
+  <section id="publications" class="tfg-section">
+    <h2>Publications</h2>
+    {% set papers = t.references | selectattr('doi') | list %}
+    {% set links = t.references | rejectattr('doi') | list %}
+    {% if papers %}
+    <ol class="tfg-refs">
+      {% for r in papers %}
+      <li>
+        {% if r.citation %}{{ r.citation }}{% else %}{{ r.raw }}{% endif %}
+        <a href="{{ r.url }}" rel="noopener">doi:{{ r.doi }}</a>
+        {% if r.bibtex %}{{ copy_button(r.bibtex, 'Copy BibTeX') }}{% endif %}
+      </li>
+      {% endfor %}
+    </ol>
+    {% else %}
+    <p class="tfg-muted">No publication with a DOI is listed for this template.</p>
+    {% endif %}
+    {% if links %}
+    <h3>Links</h3>
+    <ul class="tfg-links">
+      {% for r in links %}<li>{% if r.url %}<a href="{{ r.url }}" rel="noopener">{{ r.raw }}</a>{% else %}{{ r.raw }}{% endif %}</li>{% endfor %}
+    </ul>
+    {% endif %}
+
+    <div class="tfg-cite">
+      <h3>How to cite</h3>
+      <p>When you use <b>{{ t.id }}</b>, please cite the publications above{% if lic.attribution %} (its license requires attribution){% endif %}, and TemplateFlow:</p>
+      {% if tf_citation %}
+      <p class="tfg-cite__tf">
+        {{ tf_citation.citation or tf_citation.raw }}
+        <a href="{{ tf_citation.url }}" rel="noopener">doi:{{ tf_citation.doi }}</a>
+        {% if tf_citation.bibtex %}{{ copy_button(tf_citation.bibtex, 'Copy BibTeX') }}{% endif %}
+      </p>
+      {% endif %}
+      {% if t.how_to_acknowledge %}<p class="tfg-note">{{ t.how_to_acknowledge }}</p>{% endif %}
+      {% set all_bib = (papers | selectattr('bibtex') | map(attribute='bibtex') | list) + ([tf_citation.bibtex] if tf_citation and tf_citation.bibtex else []) %}
+      {% if all_bib %}<p>{{ copy_button(all_bib | join('\n\n'), 'Copy all as BibTeX') }}</p>{% endif %}
+    </div>
+  </section>
+
+  <section id="get-it" class="tfg-section">
+    <h2>Get it</h2>
+    {% if source.kind == 'archive' %}
+    <h3>Python</h3>
+    <p>With the <a href="https://www.templateflow.org/python-client/">TemplateFlow Python client</a> (<code>pip install templateflow</code>). Every file in the panel has its own snippet.</p>
+    {% set py %}from templateflow import api as tflow
+
+# List the files of {{ t.id }}
+tflow.ls('{{ t.id }}')
+{% if default_file and default_file.snippet %}
+# Download the image shown in the viewer
+{{ default_file.snippet }}
+{% endif %}
+# The template's metadata
+tflow.get_metadata('{{ t.id }}'){% endset %}
+    <div class="tfg-code">{{ copy_button(py) }}<pre><code>{{ py }}</code></pre></div>
+
+    <h3>DataLad</h3>
+    <p>The TemplateFlow Archive is a <a href="https://www.datalad.org">DataLad</a> dataset; each template is a subdataset.</p>
+    {% set dl %}datalad clone {{ cfg.datalad_url }} templateflow
+cd templateflow
+datalad get -n tpl-{{ t.id }}
+{% if default_file %}datalad get tpl-{{ t.id }}/{{ default_file.path }}{% else %}datalad get tpl-{{ t.id }}{% endif %}{% endset %}
+    <div class="tfg-code">{{ copy_button(dl) }}<pre><code>{{ dl }}</code></pre></div>
+    {% else %}
+    <p>This template is under review and not yet part of the TemplateFlow Archive.</p>
+    {% if t.origin %}
+    {% set dl %}datalad clone {{ t.origin }} tpl-{{ t.id }}{% endset %}
+    <div class="tfg-code">{{ copy_button(dl) }}<pre><code>{{ dl }}</code></pre></div>
+    {% endif %}
+    {% endif %}
+  </section>
+
+  <dialog class="tfg-dialog" id="tfg-license" aria-labelledby="tfg-license-title">
+    <form method="dialog" class="tfg-dialog__close"><button aria-label="Close">&times;</button></form>
+    <h2 id="tfg-license-title">License of {{ t.id }}</h2>
+    <p>{{ license_badge(lic) }} {% if lic.url %}<a href="{{ lic.url }}" rel="noopener">{{ lic.url }}</a>{% endif %}</p>
+    {% if lic.note %}<p class="tfg-note">{{ lic.note }}</p>{% endif %}
+    {% if lic.text %}<pre class="tfg-pre">{{ lic.text }}</pre>
+    {% else %}<p class="tfg-muted">This template has no LICENSE file.{% if lic.raw %} Its metadata states: &ldquo;{{ lic.raw }}&rdquo;.{% endif %}</p>{% endif %}
+  </dialog>
+
+  <dialog class="tfg-dialog" id="tfg-preview" aria-labelledby="tfg-preview-title">
+    <form method="dialog" class="tfg-dialog__close"><button aria-label="Close">&times;</button></form>
+    <h2 id="tfg-preview-title" class="tfg-h3"></h2>
+    <div class="tfg-preview__body"></div>
+  </dialog>
+
+  <dialog class="tfg-dialog tfg-dialog--small" id="tfg-confirm" aria-labelledby="tfg-confirm-title">
+    <h2 id="tfg-confirm-title" class="tfg-h3">Load a large file?</h2>
+    <p class="tfg-confirm__text"></p>
+    <form method="dialog" class="tfg-confirm__actions">
+      <button value="cancel" class="tfg-btn">Cancel</button>
+      <button value="load" class="tfg-btn tfg-btn--primary">Load</button>
+    </form>
+  </dialog>
+</div>
+<script type="module" src="{{ urls.static }}/profile.js"></script>

@@ -1,0 +1,63 @@
+# TemplateFlow gallery
+
+Template gallery and profile pages for the [TemplateFlow Archive](https://www.templateflow.org).
+
+This package builds a static, browsable profile for each template:
+
+- fundamental metadata (license, species, cohorts, resolutions, authors, RRID);
+- the original publications, resolved from their DOIs, with BibTeX;
+- an interactive [niivue](https://github.com/niivue/niivue) viewer loading the template's
+  data from S3, where files can be dragged in as layers;
+- atlases grouped by family, with region names on hover;
+- Python (`templateflow.api.get`) and DataLad snippets for every file.
+
+It powers <https://www.templateflow.org/templates/> and the previews of templates under
+review at <https://www.templateflow.org/intake-previews/>.
+
+## How it works
+
+1. `tfgallery index` reads the TemplateFlow skeleton (every file name, plus the contents
+   of text files), lists the S3 bucket for file sizes, and writes `templates.json` with one
+   record per template, plus the atlas lookup tables.
+2. `tfgallery thumbs` renders one thumbnail per template (an axial slice, or a shaded
+   surface), skipping templates whose source file did not change.
+3. `tfgallery figure` composes the thumbnails into the TemplateFlow templates figure.
+4. The `tfgallery` mkdocs plugin generates the gallery page and one profile page per
+   template from `templates.json`.
+
+```bash
+tfgallery index --skeleton templateflow-skel.zip --archive-state archive-state.json \
+    --citations cache/citations.json --out gallery-data
+tfgallery thumbs --index gallery-data/templates.json --out gallery-data/thumbs
+tfgallery figure --index gallery-data/templates.json --thumbs gallery-data/thumbs \
+    --out docs/assets
+```
+
+```yaml
+# mkdocs.yml
+plugins:
+  - search
+  - tfgallery:
+      data_dir: gallery-data
+```
+
+Templates under review are indexed from local datasets instead:
+
+```bash
+tfgallery index --dataset reviews/ --data-base-url ../data --out gallery-data
+```
+
+## Licenses
+
+`src/tfgallery/data/licenses.yml` maps each template to a normalized license (SPDX id
+or a named custom license) and summarizes what it permits. The summaries are not legal
+advice; the profile page always links the full LICENSE text.
+
+## Development
+
+```bash
+uv sync --group dev
+uv run pytest                 # fast tests
+uv run --group slow pytest -m slow   # needs network access
+uv run ruff check && uv run ruff format --check
+```
