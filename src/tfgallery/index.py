@@ -524,7 +524,10 @@ def build_template(
     cache: citations.CitationCache,
     out_dir: Path,
     offline: bool = False,
+    snippets: bool = True,
 ) -> dict[str, Any]:
+    """One template's record. ``snippets``: add ``templateflow.api.get`` calls (only for
+    templates in the Archive, which the client can download)."""
     md = _description(tpl)
     parsed = [parse(p) for p in tpl.paths]
     downloadable = [f for f in parsed if tpl.available is None or f.path in tpl.available]
@@ -549,12 +552,12 @@ def build_template(
         }
         if tpl.available is not None and f.path not in tpl.available:
             row['missing'] = True
-        if f.is_bids:
+        if snippets and f.is_bids:
             query = snippet_query(f, bids)
             row['snippet'] = snippet(tpl.id, f, query)
             if not snippet_is_exact(f, bids, query):
                 row['snippet_exact'] = False
-        elif f.path == 'template_description.json':
+        elif snippets and f.path == 'template_description.json':
             row['snippet'] = snippet(tpl.id, f, {})
         if f.kind in ('volume', 'mesh', 'meshdata', 'xfm'):
             tsv = find_sidecar(f, tables, '.tsv')
@@ -694,13 +697,54 @@ def _lookup(
     return result
 
 
+_LOGIN = re.compile(r'^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$')
+_SHA = re.compile(r'^[0-9a-f]{40}$')
+_GITHUB_URL = re.compile(r'^https://github\.com/[A-Za-z0-9._/-]+$')
+
+
+def review_record(raw: Any) -> dict[str, Any] | None:
+    """Keep the well-formed fields of a review entry (they end up in pages and links).
+
+    >>> record = review_record({'pr': 200, 'pr_url': 'javascript:alert(1)', 'commit': 'abc'})
+    >>> record['pr'], record['pr_url'], record['commit']
+    (200, None, None)
+    """
+    if not isinstance(raw, dict):
+        return None
+    pr = raw.get('pr')
+    text = lambda value, limit: value[:limit] if isinstance(value, str) else None  # noqa: E731
+    url = lambda value: value if isinstance(value, str) and _GITHUB_URL.match(value) else None  # noqa: E731
+    author = raw.get('author')
+    commit = raw.get('commit')
+    problems = raw.get('problems')
+    return {
+        'pr': pr if isinstance(pr, int) and pr > 0 else None,
+        'pr_url': url(raw.get('pr_url')),
+        'title': text(raw.get('title'), 300),
+        'author': author if isinstance(author, str) and _LOGIN.match(author) else None,
+        'repo': url(raw.get('repo')),
+        'commit': commit if isinstance(commit, str) and _SHA.match(commit) else None,
+        'problems': {
+            str(k): text(v, 300)
+            for k, v in (problems.items() if isinstance(problems, dict) else [])
+            if isinstance(v, str)
+        },
+    }
+
+
 def build_index(
     source: Source,
     out_dir: Path,
     citation_cache: Path | None = None,
     offline: bool = False,
+    review: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Build ``<out_dir>/templates.json`` (and label tables under ``<out_dir>/luts``)."""
+    """Build ``<out_dir>/templates.json`` (and label tables under ``<out_dir>/luts``).
+
+    ``review`` (``{tpl-X: {pr, pr_url, title, author, repo, commit, problems}}``) describes
+    templates under review: the pull request proposing each one, and why some of its files
+    are not served (``problems``: ``{path: reason}``).
+    """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     cache = citations.CitationCache(citation_cache)
@@ -716,10 +760,19 @@ def build_index(
     for tpl in templates:
         LOGGER.info('Indexing %s (%d files)', tpl.id, len(tpl.paths))
         try:
-            record = build_template(tpl, cache, out_dir, offline=True)
+            record = build_template(
+                tpl, cache, out_dir, offline=True, snippets=source.kind != 'dataset'
+            )
         except Exception:  # one broken template must not take the whole site down
             LOGGER.exception('%s: skipped, its metadata could not be indexed', tpl.id)
             continue
+        info = review_record((review or {}).get(f'tpl-{tpl.id}'))
+        if info:
+            record['review'] = info
+            for row in record['files']:
+                reason = info['problems'].get(row['path'])
+                if reason and row.get('missing'):
+                    row['missing_reason'] = reason
         if record['thumbnail_source']:
             record['thumbnail_etag'] = tpl.etags.get(record['thumbnail_source'])
         records.append(record)

@@ -51,6 +51,7 @@
             {% if t.cohorts %} &middot; {{ t.cohorts | length }} cohorts{% endif %}
           </span>
           {{ license_badge(t.license) }}
+          {% if t.review %}<span class="tfg-card__review">Under review{% if t.review.pr %} &middot; PR #{{ t.review.pr }}{% endif %}</span>{% endif %}
         </span>
       </a>
     </article>

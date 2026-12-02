@@ -24,8 +24,14 @@ def _index(opts: argparse.Namespace) -> int:
         )
     else:
         updated = json.loads(Path(opts.updated).read_text()) if opts.updated else None
-        source = DatasetSource(opts.dataset, data_base_url=opts.data_base_url, updated=updated)
-    index = build_index(source, opts.out, citation_cache=opts.citations, offline=opts.offline)
+        available = json.loads(Path(opts.available).read_text()) if opts.available else None
+        source = DatasetSource(
+            opts.dataset, data_base_url=opts.data_base_url, updated=updated, available=available
+        )
+    review = json.loads(Path(opts.review).read_text()) if opts.review else None
+    index = build_index(
+        source, opts.out, citation_cache=opts.citations, offline=opts.offline, review=review
+    )
     print(f'Indexed {len(index["templates"])} templates into {opts.out}/templates.json')
     return 0
 
@@ -73,6 +79,17 @@ def main(argv: list[str] | None = None) -> int:
         '--updated',
         type=Path,
         help='(--dataset) JSON {tpl-X: {commit, date}} overriding git dates',
+    )
+    index.add_argument(
+        '--available',
+        type=Path,
+        help='(--dataset) JSON {tpl-X: [paths]} of the files served at --data-base-url',
+    )
+    index.add_argument(
+        '--review',
+        type=Path,
+        help='JSON {tpl-X: {pr, pr_url, title, author, repo, commit, problems}} '
+        'for templates under review',
     )
     index.add_argument('--no-s3', action='store_true', help='do not list S3 for file sizes')
     index.add_argument('--citations', type=Path, help='DOI cache (read and updated)')

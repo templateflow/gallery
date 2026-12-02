@@ -1027,10 +1027,13 @@ function displayName(file) {
 
 function fileRow(file) {
   if (file.missing) {
+    const label = state.data.missing_label || 'missing';
+    const why = file.missing_reason || (label === 'missing' ? 'not available for direct download' : 'not in this preview');
     return el('li', { class: `tfg-file tfg-file--${file.kind} is-missing`, dataset: { path: file.path },
-      title: `${file.path}: not available for direct download` },
+      title: `${file.path}: ${why}` },
     el('span', { class: 'tfg-file__name' }, displayName(file)),
-    el('span', { class: 'tfg-file__size' }, 'missing'),
+    el('span', { class: 'tfg-file__size' }, label),
+    el('span', { class: 'tfg-file__why' }, why),
     el('span', { class: 'tfg-file__actions' }, snippetButton(file)));
   }
   const viewable = VIEWABLE.has(file.kind);

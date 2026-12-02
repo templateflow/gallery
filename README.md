@@ -44,14 +44,25 @@ plugins:
       data_dir: gallery-data
 ```
 
-Templates under review are indexed from local datasets instead, and their thumbnails
-rendered from the local files:
+Templates under review are indexed from local datasets instead (git clones of the
+submissions, without their annexed content), and their thumbnails rendered from local
+copies:
 
 ```bash
-tfgallery index --dataset reviews/ --data-base-url ../data --out gallery-data
+tfgallery index --dataset reviews/ --data-base-url https://previews.example.org \
+    --available available.json --review review.json --out gallery-data
 tfgallery thumbs --index gallery-data/templates.json --out gallery-data/thumbs \
-    --local-root reviews/
+    --local-root thumb-sources/
 ```
+
+- `available.json` (`{tpl-X: [paths]}`) lists the files served at `--data-base-url`; the
+  others are listed as "not in preview".
+- `review.json` (`{tpl-X: {pr, pr_url, title, author, repo, commit, problems}}`) links
+  each template to its pull request and says why files are not in the preview.
+
+Submissions are untrusted: symlinks are never followed (an annexed file is recognized by
+its link text or pointer file and sized from its annex key), and files of templates not in
+the Archive get no `templateflow.api.get` snippets.
 
 ## Licenses
 

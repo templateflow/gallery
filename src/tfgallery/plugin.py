@@ -183,6 +183,7 @@ class GalleryPlugin(BasePlugin[GalleryConfig]):
             'lut',
             'frames',
             'missing',
+            'missing_reason',
             'asset_license',
         )
         lic = record['license']
@@ -200,6 +201,10 @@ class GalleryPlugin(BasePlugin[GalleryConfig]):
                 if r.get('id') is not None
             ],
             'files': [{k: f[k] for k in keep if f.get(k) is not None} for f in record['files']],
+            # How files that are listed but not served are labelled
+            'missing_label': 'not in preview'
+            if self.index.get('source', {}).get('kind') == 'dataset'
+            else 'missing',
             'guard': self.config.size_guard_mb * 1000**2,
             'memory_guard': self.config.memory_guard_mb * 1000**2,
             # The template's license: the page compares it with the licenses of the files shown

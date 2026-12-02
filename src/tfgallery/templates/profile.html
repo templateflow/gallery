@@ -21,6 +21,13 @@
         {% endif %}
       </div>
       <p class="tfg-head__name">{{ t.name }}</p>
+      {% if t.review %}{% set r = t.review %}
+      <p class="tfg-review">
+        <span class="tfg-review__tag">Under review</span>
+        {% if r.pr_url %}<a href="{{ r.pr_url }}" rel="noopener">Pull request{% if r.pr %} #{{ r.pr }}{% endif %}</a>{% endif %}
+        {% if r.repo %}<span class="tfg-sep">&middot;</span><a href="{{ r.repo }}{% if r.commit %}/tree/{{ r.commit }}{% endif %}" rel="noopener">{{ r.repo | replace('https://github.com/', '') }}{% if r.commit %}@{{ r.commit[:7] }}{% endif %}</a>{% endif %}
+      </p>
+      {% endif %}
     </div>
     <div class="tfg-head__license" data-tfg-license>
       <button type="button" class="tfg-lic-button" data-dialog="tfg-license" title="Read the license">
@@ -99,7 +106,8 @@
         <div class="tfg-files__head">
           {% if t.atlases %}<p class="tfg-hint tfg-files__total">{{ t.n_files }} files{% if t.total_size %} &middot; {{ t.total_size | filesize }}{% endif %}</p>
           {% else %}<h2 class="tfg-h3">Files <small>{{ t.n_files }}{% if t.total_size %} &middot; {{ t.total_size | filesize }}{% endif %}</small></h2>{% endif %}
-          {% if t.n_missing %}<p class="tfg-note tfg-hint">{{ t.n_missing }} file{{ 's are' if t.n_missing != 1 else ' is' }} listed in the archive but not available for direct download (marked <i>missing</i>).</p>{% endif %}
+          {% if t.n_missing and source.kind == 'dataset' %}<p class="tfg-note tfg-hint">{{ t.n_missing }} file{{ 's are' if t.n_missing != 1 else ' is' }} not in this preview (marked <i>not in preview</i>). Point at one to see why.</p>
+          {% elif t.n_missing %}<p class="tfg-note tfg-hint">{{ t.n_missing }} file{{ 's are' if t.n_missing != 1 else ' is' }} listed in the archive but not available for direct download (marked <i>missing</i>).</p>{% endif %}
           <input type="search" class="tfg-files__filter" placeholder="Filter files&hellip;" aria-label="Filter files">
           <p class="tfg-files__scope tfg-hint" data-tfg-scope hidden></p>
           <p class="tfg-files__ref tfg-hint" data-tfg-ref hidden></p>

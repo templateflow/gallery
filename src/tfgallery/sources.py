@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import re
+import stat
 import subprocess
 import urllib.parse
 import urllib.request
@@ -30,6 +31,12 @@ LOGGER = logging.getLogger('tfgallery')
 #: Text files larger than this are not kept in memory
 MAX_TEXT_BYTES = 2 * 1024**2
 _ANNEX_SIZE = re.compile(r'-s(\d+)--')
+#: A git-annex key, e.g. ``MD5E-s5364658--c1676a2e98bbc5c506b0189b9b162728.nii.gz``
+ANNEX_KEY = re.compile(r'^[A-Z0-9]+(?:-[a-zA-Z]\d+)*--[A-Za-z0-9._+-]+$')
+#: Where a locked annexed file's symlink points: ``.git/annex/objects/Xx/Yy/<KEY>/<KEY>``
+_ANNEX_LINK = re.compile(r'(?:^|/)\.git/annex/objects/[^/]+/[^/]+/([^/]+)/\1$')
+#: An unlocked annexed file without content is a pointer file holding ``/annex/objects/<KEY>``
+_ANNEX_POINTER = re.compile(rb'^/annex/objects/([^/\s]+)\s*$')
 #: Template identifiers, as in the python client's ``tpl-([a-zA-Z0-9]+)``
 _TEMPLATE_ID = re.compile(r'^[A-Za-z0-9]+$')
 #: One path segment of a template file (BIDS-like names; ``+`` appears in from-/to- entities)
@@ -50,6 +57,32 @@ def valid_path(template: str, rel: str) -> bool:
     if not ok:
         LOGGER.warning('%s: skipping %r (unexpected characters in the path)', template, rel)
     return ok
+
+
+def annex_key(path: Path) -> str | None:
+    """The git-annex key of an annexed file (locked symlink or unlocked pointer), else None.
+
+    Only the link text or the pointer file is read: a symlink is never followed.
+    """
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return None
+    key = None
+    if stat.S_ISLNK(info.st_mode):
+        match = _ANNEX_LINK.search(os.readlink(path))
+        key = match.group(1) if match else None
+    elif stat.S_ISREG(info.st_mode) and info.st_size < 1024:
+        with open(path, 'rb') as handle:
+            match = _ANNEX_POINTER.match(handle.read())
+        key = match.group(1).decode('ascii', 'replace') if match else None
+    return key if key and ANNEX_KEY.match(key) else None
+
+
+def annex_key_size(key: str) -> int | None:
+    """The size recorded in an annex key (``-s<bytes>``), if any."""
+    match = _ANNEX_SIZE.search(key)
+    return int(match.group(1)) if match else None
 
 
 _S3_NS = '{http://s3.amazonaws.com/doc/2006-03-01/}'
@@ -210,16 +243,28 @@ class SkeletonSource(Source):
 class DatasetSource(Source):
     """Template datasets on the local disk (``<root>/tpl-*``), e.g. templates under review.
 
-    Files whose content is absent (annexed, not retrieved) are still listed; their size
-    comes from the annex key.
+    The datasets may be untrusted (submissions): symlinks are never followed. A file is
+    either a regular file (read if it is a small text file), or an annexed file whose
+    size comes from its annex key. Annexed content is never read from the disk.
+
+    ``available`` (``{tpl-X: [paths]}``) lists the files actually served at
+    ``data_base_url``, when that is not what is on the disk (e.g. previews whose data are
+    uploaded elsewhere). Without it, regular files count as available.
     """
 
     kind = 'dataset'
 
-    def __init__(self, root: Path, data_base_url: str, updated: dict[str, Any] | None = None):
+    def __init__(
+        self,
+        root: Path,
+        data_base_url: str,
+        updated: dict[str, Any] | None = None,
+        available: dict[str, list[str]] | None = None,
+    ):
         self.root = Path(root)
         self.data_base_url = data_base_url.rstrip('/')
         self.updated = updated or {}
+        self.available = available
 
     def info(self) -> dict[str, Any]:
         return {'kind': self.kind, 'data_base_url': self.data_base_url}
@@ -227,7 +272,7 @@ class DatasetSource(Source):
     def templates(self) -> list[TemplateFiles]:
         found = []
         for tpl_dir in sorted(self.root.glob('tpl-*'), key=lambda p: p.name.lower()):
-            if tpl_dir.is_dir() and valid_template(tpl_dir.name):
+            if tpl_dir.is_dir() and not tpl_dir.is_symlink() and valid_template(tpl_dir.name):
                 found.append(self._template(tpl_dir))
         return found
 
@@ -240,7 +285,7 @@ class DatasetSource(Source):
             available=set(),
             origin=_git_origin(tpl_dir),
         )
-        for dirpath, dirnames, filenames in os.walk(tpl_dir):
+        for dirpath, dirnames, filenames in os.walk(tpl_dir):  # does not follow symlinks
             dirnames[:] = [d for d in dirnames if not d.startswith('.')]
             for name in filenames:
                 if name.startswith('.'):
@@ -249,21 +294,60 @@ class DatasetSource(Source):
                 rel = path.relative_to(tpl_dir).as_posix()
                 if not valid_path(tpl_dir.name, rel):
                     continue
-                tpl.paths.append(rel)
-                if path.exists():  # False for annexed files without content
-                    size = path.stat().st_size
-                    tpl.sizes[rel] = size
+                key = annex_key(path)
+                info = os.lstat(path)
+                if key:
+                    tpl.paths.append(rel)
+                    size = annex_key_size(key)
+                    if size is not None:
+                        tpl.sizes[rel] = size
+                    if _annex_content(tpl_dir, path, key):
+                        tpl.available.add(rel)
+                elif stat.S_ISREG(info.st_mode):
+                    tpl.paths.append(rel)
+                    tpl.sizes[rel] = info.st_size
                     tpl.available.add(rel)
-                    if size and size <= MAX_TEXT_BYTES and path.suffix in _TEXT_SUFFIXES:
-                        text = _decode(path.read_bytes())
+                    if (
+                        info.st_size
+                        and info.st_size <= MAX_TEXT_BYTES
+                        and path.suffix in _TEXT_SUFFIXES
+                    ):
+                        text = _decode(_read_regular(path))
                         if text is not None:
                             tpl.texts[rel] = text
-                elif path.is_symlink():
-                    match = _ANNEX_SIZE.search(os.readlink(path))
-                    if match:
-                        tpl.sizes[rel] = int(match.group(1))
+                else:
+                    LOGGER.warning(
+                        '%s: skipping %r (not a regular or annexed file)', tpl_dir.name, rel
+                    )
         tpl.paths.sort()
+        if self.available is not None:
+            tpl.available = set(self.available.get(tpl_dir.name, [])) & set(tpl.paths)
         return tpl
+
+
+def _annex_content(tpl_dir: Path, path: Path, key: str) -> bool:
+    """Whether the dataset holds the content of ``key`` (in its own ``.git/annex/objects``).
+
+    The object path is worked out from the link text, not by following the link, and must
+    stay inside the dataset's ``.git/annex/objects``.
+    """
+    if not path.is_symlink():
+        return False  # unlocked files without content are pointer files
+    objects = os.path.normpath(tpl_dir / '.git' / 'annex' / 'objects')
+    target = os.path.normpath(os.path.join(path.parent, os.readlink(path)))
+    if not target.startswith(objects + os.sep) or os.path.basename(target) != key:
+        return False
+    try:
+        return stat.S_ISREG(os.lstat(target).st_mode)
+    except OSError:
+        return False
+
+
+def _read_regular(path: Path) -> bytes:
+    """Read a file, refusing to follow a symlink swapped in after it was listed."""
+    fd = os.open(path, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0))
+    with os.fdopen(fd, 'rb') as handle:
+        return handle.read(MAX_TEXT_BYTES + 1)
 
 
 _TEXT_SUFFIXES = {'.json', '.tsv', '.txt', '.md', '', '.py', '.sh', '.rst'}

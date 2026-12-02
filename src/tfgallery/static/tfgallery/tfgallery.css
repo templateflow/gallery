@@ -229,6 +229,19 @@
 .tfg-cohort select { font-size: 0.85rem; font-weight: 700; padding: 0.2em 0.4em; }
 .md-typeset .tfg-head__name { margin: 0.2em 0 0; font-size: 1rem; color: var(--tfg-muted); }
 .md-typeset .tfg-crumbs { margin: 0 0 0.3em; font-size: 0.75rem; }
+.md-typeset .tfg-review { margin: 0.4em 0 0; font-size: 0.8rem; }
+.tfg-review__tag, .tfg-card__review {
+  display: inline-block;
+  border-radius: 0.25rem;
+  padding: 0.05em 0.5em;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #5c4400;
+  background: #fff3cd;
+  border: 1px solid #f0d68a;
+  margin-right: 0.4em;
+}
+.tfg-card__review { margin: 0.3em 0 0 0.3em; }
 .tfg-head__license { max-width: 28rem; }
 .tfg-facts {
   display: flex;
