@@ -396,11 +396,17 @@ def _voxel_volume(f: FileName, md: dict[str, Any]) -> float:
     return math.inf
 
 
+def _cohort_order(value: str) -> tuple[float, str]:
+    """Numbered cohorts in numeric order, then named ones (e.g. CDIP's AD, CIE...)."""
+    return (_int_or(value), str(value))
+
+
 def _first_cohort(cands: list[FileName]) -> list[FileName]:
-    cohorts = sorted({_int_or(f.value('cohort')) for f in cands if f.value('cohort')})
-    if not cohorts:
+    values = {f.value('cohort') for f in cands if f.value('cohort')}
+    if not values:
         return cands
-    return [f for f in cands if _int_or(f.value('cohort')) == cohorts[0]]
+    first = min(values, key=_cohort_order)
+    return [f for f in cands if f.value('cohort') == first]
 
 
 def default_view(
@@ -414,12 +420,14 @@ def default_view(
     """
 
     def best_of(cands: list[FileName], plain: list[FileName]) -> dict[str, Any]:
-        # In vivo, brain-extracted images first (e.g. VALiDATe29's desc-brain), then the
-        # finest voxels; unknown voxel sizes fall back to the largest file
+        # In vivo, brain-extracted images first (e.g. VALiDATe29's desc-brain), averages
+        # of all subjects before sex-specific ones, then the finest voxels; unknown voxel
+        # sizes fall back to the largest file
         best = min(
             cands,
             key=lambda f: (
                 f.value('desc') not in (None, 'brain'),
+                f.value('sex') is not None,
                 _voxel_volume(f, md),
                 -sizes.get(f.path, 0),
                 f.path,
@@ -475,10 +483,11 @@ def _variants(base: FileName, candidates: list[FileName]) -> list[dict[str, Any]
 
 
 def _last_cohort(cands: list[FileName]) -> list[FileName]:
-    cohorts = sorted({_int_or(f.value('cohort')) for f in cands if f.value('cohort')})
-    if not cohorts:
+    values = {f.value('cohort') for f in cands if f.value('cohort')}
+    if not values:
         return cands
-    return [f for f in cands if _int_or(f.value('cohort')) == cohorts[-1]]
+    last = max(values, key=_cohort_order)
+    return [f for f in cands if f.value('cohort') == last]
 
 
 def thumbnail_source(

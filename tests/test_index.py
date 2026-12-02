@@ -319,3 +319,18 @@ def test_default_view_with_bids_and_non_mr_images():
     view = default_view([parse(p) for p in paths], {}, sizes)
     assert view['kind'] == 'volume'
     assert view['layers'] == ['tpl-Y_res-1_trc-18FDG_pet.nii.gz']
+
+
+def test_default_view_with_named_cohorts_and_sexes():
+    from tfgallery.entities import parse
+    from tfgallery.index import default_view
+
+    # As CDIP: named cohorts, each with an average of all subjects and per-sex variants
+    paths = [
+        f'cohort-{c}/tpl-Z_cohort-{c}{sex}_res-01_T1w.nii.gz'
+        for c in ('VAD', 'AD', 'CIE')
+        for sex in ('', '_sex-F', '_sex-M')
+    ]
+    sizes = {p: (2 if 'sex-M' in p else 1) for p in paths}
+    view = default_view([parse(p) for p in paths], {}, sizes)
+    assert view['layers'] == ['cohort-AD/tpl-Z_cohort-AD_res-01_T1w.nii.gz']
