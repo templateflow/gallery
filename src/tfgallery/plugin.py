@@ -190,6 +190,13 @@ class GalleryPlugin(BasePlugin[GalleryConfig]):
             'default': record['default'],
             'sections': SECTION_TITLES,
             'atlases': record['atlases'],
+            # Labels for the cohort and resolution selectors
+            'cohorts': [{'id': c['id'], 'label': c['label']} for c in record.get('cohorts', [])],
+            'resolutions': [
+                {'id': r['id'], 'label': r['label'], 'zooms': r.get('zooms')}
+                for r in record.get('resolutions', [])
+                if r.get('id') is not None
+            ],
             'files': [{k: f[k] for k in keep if f.get(k) is not None} for f in record['files']],
             'guard': self.config.size_guard_mb * 1000**2,
             # The template's license: the page compares it with the licenses of the files shown

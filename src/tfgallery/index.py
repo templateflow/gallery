@@ -269,10 +269,10 @@ def _zooms_label(zooms: Any) -> str | None:
     return 'x'.join(f'{v:g}' for v in values) + ' mm'
 
 
-def _cohorts(md: dict[str, Any]) -> list[dict[str, Any]]:
+def _cohorts(md: dict[str, Any], files: list[FileName] = ()) -> list[dict[str, Any]]:
+    """The template's cohorts: those described in the metadata and those in file names."""
     cohorts = md.get('cohort')
-    if not isinstance(cohorts, dict):
-        return []
+    cohorts = cohorts if isinstance(cohorts, dict) else {}
     out = []
     for key, spec in cohorts.items():
         spec = spec if isinstance(spec, dict) else {}
@@ -285,7 +285,35 @@ def _cohorts(md: dict[str, Any]) -> list[dict[str, Any]]:
                 'extra': {k: v for k, v in spec.items() if k not in ('age', 'units')},
             }
         )
-    return sorted(out, key=lambda c: _int_or(c['id']))
+    known = {_int_or(c['id'], c['id']) for c in out}
+    for value in sorted({f.value('cohort') for f in files if f.value('cohort')}):
+        if _int_or(value, value) not in known:
+            known.add(_int_or(value, value))
+            out.append({'id': value, 'age': None, 'units': None, 'extra': {}})
+    for c in out:
+        c['label'] = _cohort_label(c)
+    return sorted(out, key=lambda c: (_int_or(c['id']), c['id']))
+
+
+def _cohort_label(cohort: dict[str, Any]) -> str:
+    """How a cohort is named in the cohort selector.
+
+    >>> _cohort_label({'id': '2', 'age': [2.0, 5.0], 'units': 'months', 'extra': {}})
+    'cohort-2 · 2 to 5 months'
+    >>> _cohort_label({'id': '1', 'age': [11.86, 14.43], 'units': 'weeks',
+    ...                'extra': {'name': '3 months'}})
+    'cohort-1 · 3 months (11.86 to 14.43 weeks)'
+    >>> _cohort_label({'id': '36', 'age': None, 'units': 'months', 'extra': {}})
+    'cohort-36'
+    """
+    age = cohort.get('age')
+    age_text = None
+    if age and len(age) == 2:
+        age_text = f'{age[0]:g} to {age[1]:g} {cohort.get("units") or ""}'.rstrip()
+    name = cohort.get('extra', {}).get('name')
+    name = name.strip() if isinstance(name, str) and name.strip() else None
+    detail = f'{name} ({age_text})' if name and age_text else (name or age_text)
+    return f'cohort-{cohort["id"]}' + (f' · {detail}' if detail else '')
 
 
 def _age_summary(cohorts: list[dict[str, Any]]) -> str | None:
@@ -560,7 +588,7 @@ def build_template(
                 fam['meta'] = _sidecar_meta(tpl.texts.get(r['json']))
 
     view = default_view(downloadable, md, tpl.sizes)
-    cohorts = _cohorts(md)
+    cohorts = _cohorts(md, parsed)
     resolutions = _resolutions(md, parsed)
     volumes = [f for f in parsed if f.kind == 'volume']
     modalities = [s for s in ANAT_SUFFIXES if any(f.suffix == s for f in volumes)]

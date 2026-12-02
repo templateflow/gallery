@@ -8,7 +8,10 @@ This package builds a static, browsable profile for each template:
 - the original publications, resolved from their DOIs, with BibTeX;
 - an interactive [niivue](https://github.com/niivue/niivue) viewer loading the template's
   data from S3, where files can be dragged in as layers;
-- atlases grouped by family, with region names on hover;
+- a cohort selector (next to the template name) and resolution and density selectors
+  (above the viewer) that switch what is shown and which files are listed;
+- an Atlases tab with one card per atlas family: pick a variant and load it, with region
+  names on hover;
 - Python (`templateflow.api.get`) and DataLad snippets for every file.
 
 It powers <https://www.templateflow.org/templates/> and the previews of templates under

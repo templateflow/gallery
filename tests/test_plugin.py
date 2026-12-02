@@ -48,6 +48,24 @@ def test_profile_content(site):
     assert 'datalad get tpl-Foo/tpl-Foo_res-01_T1w.nii.gz' in html
 
 
+def test_profile_controls(site):
+    foo = (site / 'templates' / 'Foo' / 'index.html').read_text()
+    # Atlases get their own tab, opened first; the view mode is a dropdown
+    assert 'role="tablist"' in foo
+    assert 'id="tfg-tab-atlases" aria-controls="tfg-pane-atlases" aria-selected="true"' in foo
+    assert '<select data-view-select>' in foo
+    assert 'data-scope="res"' in foo
+    # No cohorts: no cohort selector
+    assert 'data-scope="cohort"' not in foo
+    rat = (site / 'templates' / 'Rat' / 'index.html').read_text()
+    assert '<select data-scope="cohort" disabled>' in rat
+    assert '<option value="2">cohort-2 · 8 to 12 weeks</option>' in rat
+    payload = json.loads((site / 'templates' / '_data' / 'Rat.json').read_text())
+    assert payload['cohorts'][0] == {'id': '1', 'label': 'cohort-1 · 4 to 8 weeks'}
+    payload = json.loads((site / 'templates' / '_data' / 'Foo.json').read_text())
+    assert [r['id'] for r in payload['resolutions']] == ['01', '02']
+
+
 def test_metadata_is_escaped(site):
     html = (site / 'templates' / 'Rat' / 'index.html').read_text()
     assert '<script>alert(1)</script>' not in html

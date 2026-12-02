@@ -128,6 +128,8 @@ export class Viewer {
       multiplanarLayout: 2, // MULTIPLANAR_TYPE.GRID: 2x2, fills a wide canvas
       multiplanarShowRender: 1, // SHOW_RENDER.ALWAYS: 3D render in the fourth panel
       loadingText: '', // the page shows its own messages over the canvas
+      // niivue lists every label of a surface atlas beside the scene (hundreds, overlapping)
+      showLegend: false,
     });
   }
 
@@ -271,6 +273,7 @@ export class Viewer {
     const layers = record.children.map((child) => ({
       url: this.url(child.file),
       opacity: child.opacity,
+      showLegend: false,
       ...(child.file.ext === '.label.gii' ? {} : { colormap: child.colormap }),
     }));
     if (record.obj && this.nv.meshes.includes(record.obj)) this.nv.removeMesh(record.obj);
@@ -373,27 +376,6 @@ export class Viewer {
   move(layer, step) {
     const volumes = this.layers.filter((l) => l.kind === 'volume');
     this.moveTo(layer, volumes.indexOf(layer) + step);
-  }
-
-  /**
-   * Show ``file`` in place of whichever of ``paths`` (its resolution/cohort variants) is
-   * shown, or as the background. The latest request wins: superseded ones are skipped, and
-   * what to replace is decided when the change runs, not when it is requested.
-   */
-  showVariant(paths, file) {
-    this.wantedVariant = file.path;
-    return this.run(async () => {
-      if (this.wantedVariant !== file.path) return null;
-      const current = this.layers.find((l) => l.file && paths.has(l.file.path));
-      if (current && current.file.path === file.path) return current;
-      if (!current) return this.addVolume(file, { index: 0 });
-      const index = this.layers.filter((l) => l.kind === 'volume').indexOf(current);
-      const { opacity, colormap } = current;
-      await this.removeNow(current);
-      return this.addVolume(file, {
-        opacity, ...(colormap === 'labels' ? {} : { colormap }), index,
-      });
-    });
   }
 
   /** Swap a volume for another file (e.g. another resolution), in the same position. */

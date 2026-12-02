@@ -48,6 +48,27 @@ def test_cohorts(index):
     assert rat['age'] == '2 cohorts, 4 to 12 weeks'
     # Thumbnails use the oldest cohort
     assert rat['thumbnail_source'] == 'cohort-2/tpl-Rat_cohort-2_T2w.nii.gz'
+    # Labels for the cohort selector
+    assert [c['label'] for c in rat['cohorts']] == [
+        'cohort-1 · 4 to 8 weeks',
+        'cohort-2 · 8 to 12 weeks',
+    ]
+
+
+def test_cohorts_from_file_names():
+    from tfgallery.entities import parse
+    from tfgallery.index import _cohorts
+
+    files = [
+        parse('cohort-1/tpl-X_cohort-1_T1w.nii.gz'),
+        parse('cohort-02/tpl-X_cohort-02_T1w.nii.gz'),
+    ]
+    cohorts = _cohorts({'cohort': {'1': {'age': [0, 2], 'units': 'months'}}}, files)
+    # cohort-02 is not described in the metadata: still listed, after cohort-1
+    assert [(c['id'], c['label']) for c in cohorts] == [
+        ('1', 'cohort-1 · 0 to 2 months'),
+        ('02', 'cohort-02'),
+    ]
 
 
 def test_sections_and_sidecars(index):
