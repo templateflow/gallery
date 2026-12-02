@@ -293,3 +293,29 @@ def test_asset_licenses_in_the_index(tmp_path):
         ('Files with the desc-SPM12 entity (curated from SPM12)', 'GPL-2.0-only'),
         ('A', 'CC-BY-4.0'),
     ]
+
+
+def test_default_view_with_bids_and_non_mr_images():
+    from tfgallery.entities import parse
+    from tfgallery.index import default_view
+
+    # T2starw (BIDS) is an anatomical image, preferred over the CT/PET/diffusion maps
+    paths = [
+        'cohort-1/anat/tpl-X_cohort-1_res-1_T2starw.nii.gz',
+        'cohort-1/anat/tpl-X_cohort-1_res-1_label-gm_probseg.nii.gz',
+        'cohort-1/dwi/tpl-X_cohort-1_res-2_FA.nii.gz',
+        'cohort-2/ct/tpl-X_cohort-2_res-1_ct.nii.gz',
+    ]
+    view = default_view([parse(p) for p in paths], {}, {})
+    assert view['layers'] == ['cohort-1/anat/tpl-X_cohort-1_res-1_T2starw.nii.gz']
+
+    # Without anatomical images or surfaces, any plain image will do (largest first)
+    paths = [
+        'tpl-Y_res-1_ct.nii.gz',
+        'tpl-Y_res-1_trc-18FDG_pet.nii.gz',
+        'tpl-Y_res-1_mask.nii.gz',
+    ]
+    sizes = {'tpl-Y_res-1_ct.nii.gz': 10, 'tpl-Y_res-1_trc-18FDG_pet.nii.gz': 20}
+    view = default_view([parse(p) for p in paths], {}, sizes)
+    assert view['kind'] == 'volume'
+    assert view['layers'] == ['tpl-Y_res-1_trc-18FDG_pet.nii.gz']

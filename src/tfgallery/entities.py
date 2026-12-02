@@ -30,7 +30,27 @@ ENTITIES = {
 INT_ENTITIES = {'cohort', 'res'}
 
 #: Anatomical (intensity) suffixes, in order of preference for the default view
-ANAT_SUFFIXES = ('T1w', 'T2w', 'T2star', 'T1map', 'PD', 'T2map', 'FLAIR', 'PDT2', 'T1rho')
+ANAT_SUFFIXES = (
+    'T1w',
+    'T2w',
+    'T2star',
+    'T2starw',
+    'T1map',
+    'PD',
+    'PDw',
+    'T2map',
+    'T2starmap',
+    'FLAIR',
+    'PDT2',
+    'T1rho',
+    'R1map',
+    'R2map',
+    'R2starmap',
+    'PDmap',
+    'MTsat',
+    'UNIT1',
+    'angio',
+)
 VOLUME_EXTENSIONS = ('.nii.gz', '.nii')
 MESH_EXTENSIONS = ('.surf.gii',)
 MESH_DATA_EXTENSIONS = ('.shape.gii', '.func.gii', '.label.gii')

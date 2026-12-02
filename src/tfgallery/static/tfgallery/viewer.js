@@ -1,7 +1,8 @@
 // niivue wrapper for template profile pages: layers, label tables, view state.
 import { fileUrl } from './util.js';
 
-const ANAT = new Set(['T1w', 'T2w', 'T2star', 'T1map', 'PD', 'T2map', 'FLAIR', 'PDT2', 'T1rho']);
+const ANAT = new Set(['T1w', 'T2w', 'T2star', 'T2starw', 'T1map', 'PD', 'PDw', 'T2map', 'T2starmap',
+  'FLAIR', 'PDT2', 'T1rho', 'R1map', 'R2map', 'R2starmap', 'PDmap', 'MTsat', 'UNIT1', 'angio']);
 const VIEWS = {
   mpr: 'sliceTypeMultiplanar',
   ax: 'sliceTypeAxial',

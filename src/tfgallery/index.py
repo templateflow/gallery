@@ -406,30 +406,37 @@ def _first_cohort(cands: list[FileName]) -> list[FileName]:
 def default_view(
     files: list[FileName], md: dict[str, Any], sizes: dict[str, int]
 ) -> dict[str, Any] | None:
-    """What the viewer opens first: the finest plain anatomical image, else meshes.
+    """What the viewer opens first: the finest plain anatomical image, else meshes, else
+    any other plain image (e.g. a template made of CT, PET or diffusion maps).
 
     Templates whose images all carry a ``desc`` (e.g. VALiDATe29's ``desc-brain``) fall
     back to those.
     """
+
+    def best_of(cands: list[FileName], plain: list[FileName]) -> dict[str, Any]:
+        # In vivo, brain-extracted images first (e.g. VALiDATe29's desc-brain), then the
+        # finest voxels; unknown voxel sizes fall back to the largest file
+        best = min(
+            cands,
+            key=lambda f: (
+                f.value('desc') not in (None, 'brain'),
+                _voxel_volume(f, md),
+                -sizes.get(f.path, 0),
+                f.path,
+            ),
+        )
+        return {'kind': 'volume', 'layers': [best.path], 'variants': _variants(best, plain)}
+
+    def plain_of(volumes: list[FileName], allowed: tuple[str, ...]) -> list[FileName]:
+        return [f for f in volumes if not any(f.value(k) for k in _QUALIFIERS if k not in allowed)]
+
     anat = [f for f in files if f.kind == 'volume' and f.suffix in ANAT_SUFFIXES]
     for allowed in ((), ('desc',)):
-        plain = [f for f in anat if not any(f.value(k) for k in _QUALIFIERS if k not in allowed)]
+        plain = plain_of(anat, allowed)
         for suffix in ANAT_SUFFIXES:
             cands = _first_cohort([f for f in plain if f.suffix == suffix])
             if cands:
-                # In vivo, brain-extracted images first (e.g. VALiDATe29's desc-brain),
-                # then the finest voxels; unknown voxel sizes fall back to the largest file
-                best = min(
-                    cands,
-                    key=lambda f: (
-                        f.value('desc') not in (None, 'brain'),
-                        _voxel_volume(f, md),
-                        -sizes.get(f.path, 0),
-                        f.path,
-                    ),
-                )
-                variants = _variants(best, plain)
-                return {'kind': 'volume', 'layers': [best.path], 'variants': variants}
+                return best_of(cands, plain)
 
     meshes = [f for f in files if f.kind == 'mesh']
     for suffix in MESH_DEFAULT_SUFFIXES:
@@ -444,6 +451,13 @@ def default_view(
             by_hemi.setdefault(f.value('hemi') or '', f)
         layers = [by_hemi[h].path for h in sorted(by_hemi)]
         return {'kind': 'mesh', 'layers': layers, 'variants': []}
+
+    images = [f for f in files if f.kind == 'volume' and section(f) == 'images']
+    for allowed in ((), ('desc',)):
+        plain = plain_of(images, allowed)
+        cands = _first_cohort(plain)
+        if cands:
+            return best_of(cands, plain)
     return None
 
 
