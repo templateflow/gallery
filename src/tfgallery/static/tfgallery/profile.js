@@ -1,5 +1,5 @@
 // Template profile page: file panel, niivue viewer, layers, readout, shareable state.
-import { confirmDialog, copyText, el, filesize, fileUrl, shortName, wireButtons } from './util.js';
+import { confirmDialog, copyText, el, filesize, fileUrl, niftiInfo, shortName, wireButtons } from './util.js';
 import { COLORMAPS, MESH_PREFERENCE, meshKey, pickGeometry, Viewer } from './viewer.js';
 
 const MIME = 'application/x-tfgallery-file';
@@ -100,14 +100,33 @@ function clearMessage() {
   stageMsg.replaceChildren();
 }
 
+const headers = new Map();
+
+/** Shape and in-memory size of a volume (cached; null when its header cannot be read). */
+function volumeInfo(file) {
+  if (file.kind !== 'volume' || !/\.nii(\.gz)?$/.test(file.path)) return Promise.resolve(null);
+  if (!headers.has(file.path)) headers.set(file.path, niftiInfo(fileUrl(state.data.base, file.path)));
+  return headers.get(file.path);
+}
+
+/**
+ * Ask before loading files that are large to download, or large once decompressed (4D
+ * maps such as DiFuMo's are small to download but take gigabytes of memory).
+ */
 async function allowed(files) {
+  if (!files.length) return true;
   const size = files.reduce((sum, f) => sum + (f.size || 0), 0);
-  if (size <= state.data.guard) return true;
-  const names = files.map((f) => f.name).join(', ');
-  return confirmDialog(
-    document.getElementById('tfg-confirm'),
-    `${names} is ${filesize(size)}. Loading it may take a while and use a lot of memory.`,
-  );
+  const infos = await Promise.all(files.map(volumeInfo));
+  const memory = infos.reduce((sum, info) => sum + (info?.bytes || 0), 0);
+  const frames = Math.max(1, ...infos.map((info) => info?.frames || 1));
+  const heavy = memory > (state.data.memory_guard ?? Infinity);
+  if (size <= state.data.guard && !heavy) return true;
+  const names = files.map((f) => shortName(f.name, state.data.id)).join(', ');
+  const what = heavy
+    ? `${names} is a ${filesize(size)} download, but takes about ${filesize(memory)} of memory once decompressed${
+      frames > 1 ? ` (${frames} volumes)` : ''}. Loading it may make this page slow, unresponsive or crash it.`
+    : `${names} is ${filesize(size)}. Loading it may take a while and use a lot of memory.`;
+  return confirmDialog(document.getElementById('tfg-confirm'), what);
 }
 
 async function show(files, options = {}) {

@@ -47,6 +47,36 @@ export function meshKey(file) {
   return [e.hemi, e.den, e.cohort, e.space].join('|');
 }
 
+/**
+ * Upload only the data a 3D texture needs.
+ *
+ * For the first frame of a 4D image, niivue passes the whole 4D array to texSubImage3D
+ * (later frames are sliced). WebGL reads only the first frame, but Firefox refuses any
+ * array over 2 GB (e.g. DiFuMo's 1024 maps, 5.4 GB): hand it a view of the first frame.
+ */
+function trimUploads(gl) {
+  const upload = gl.texSubImage3D.bind(gl);
+  const components = new Map([
+    [gl.RED, 1], [gl.RED_INTEGER, 1], [gl.RG, 2], [gl.RG_INTEGER, 2],
+    [gl.RGB, 3], [gl.RGB_INTEGER, 3], [gl.RGBA, 4], [gl.RGBA_INTEGER, 4],
+  ]);
+  const unpackDefaults = () => [gl.UNPACK_ROW_LENGTH, gl.UNPACK_IMAGE_HEIGHT, gl.UNPACK_SKIP_PIXELS,
+    gl.UNPACK_SKIP_ROWS, gl.UNPACK_SKIP_IMAGES].every((p) => !gl.getParameter(p));
+  gl.texSubImage3D = (...args) => {
+    const [, , , , , width, height, depth, format, , data] = args;
+    const n = components.get(format);
+    if (args.length === 11 && n && ArrayBuffer.isView(data) && !(data instanceof DataView)
+      && data.length > width * height * depth * n && unpackDefaults()) {
+      // Rows are padded to UNPACK_ALIGNMENT, except the last one
+      const row = width * n * data.BYTES_PER_ELEMENT;
+      const align = gl.getParameter(gl.UNPACK_ALIGNMENT) || 1;
+      const bytes = Math.ceil(row / align) * align * (height * depth - 1) + row;
+      args[10] = data.subarray(0, Math.min(data.length, Math.ceil(bytes / data.BYTES_PER_ELEMENT)));
+    }
+    return upload(...args);
+  };
+}
+
 /** A distinct colour per integer label, for segmentations without a lookup table. */
 function paletteColormap(max) {
   const n = Math.max(1, Math.min(Math.round(max), 5000));
@@ -135,6 +165,7 @@ export class Viewer {
 
   async init() {
     await this.nv.attachToCanvas(this.canvas);
+    trimUploads(this.nv.gl);
     this.nv.onLocationChange = (location) => {
       this.location = location;
       this.emit('location', location);
@@ -210,7 +241,52 @@ export class Viewer {
     });
   }
 
+  /**
+   * Undo a failed load: niivue may already hold the new volume or mesh. Left there, it
+   * would be uploaded again (and fail again) every time another layer is added.
+   */
+  discardSince(volumes, meshes) {
+    const added = new Set([...this.nv.volumes.filter((v) => !volumes.has(v)),
+      ...this.nv.meshes.filter((m) => !meshes.has(m))]);
+    const before = this.layers.length;
+    this.layers = this.layers.filter((l) => !added.has(l.obj));
+    for (const vol of this.nv.volumes.filter((v) => !volumes.has(v))) {
+      try {
+        this.nv.removeVolume(vol);
+      } catch (error) {
+        // removeVolume redraws: drop the volume even if that fails
+        const index = this.nv.volumes.indexOf(vol);
+        if (index >= 0) this.nv.volumes.splice(index, 1);
+        console.warn(error);
+      }
+    }
+    for (const mesh of this.nv.meshes.filter((m) => !meshes.has(m))) {
+      try {
+        this.nv.removeMesh(mesh);
+      } catch (error) {
+        console.warn(error);
+      }
+    }
+    if (this.layers.length !== before) this.emit('layers');
+  }
+
   async addVolume(file, options = {}) {
+    const volumes = new Set(this.nv.volumes);
+    const meshes = new Set(this.nv.meshes);
+    try {
+      return await this.loadVolume(file, options);
+    } catch (error) {
+      this.discardSince(volumes, meshes);
+      try {
+        this.nv.updateGLVolume();
+      } catch (redraw) {
+        console.warn(redraw);
+      }
+      throw error;
+    }
+  }
+
+  async loadVolume(file, options) {
     const isBase = !this.layers.some((l) => l.kind === 'volume');
     const style = { ...volumeStyle(file, isBase), ...options };
     const vol = await this.nv.addVolumeFromUrl({
@@ -262,7 +338,14 @@ export class Viewer {
       uid: nextUid++, file, kind: 'mesh', obj: null, name: file.name,
       opacity: options.opacity ?? 1, colormap: null, children: [],
     };
-    await this.loadMesh(record);
+    const volumes = new Set(this.nv.volumes);
+    const meshes = new Set(this.nv.meshes);
+    try {
+      await this.loadMesh(record);
+    } catch (error) {
+      this.discardSince(volumes, meshes);
+      throw error;
+    }
     this.layers.push(record);
     if (!this.layers.some((l) => l.kind === 'volume')) this.setView('3d');
     this.emit('layers');

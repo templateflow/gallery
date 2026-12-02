@@ -47,6 +47,8 @@ class GalleryConfig(base.Config):
     niivue_url = c.Type(str, default=NIIVUE_URL)
     datalad_url = c.Type(str, default='https://github.com/templateflow/templateflow.git')
     size_guard_mb = c.Type(int, default=100)
+    # Ask before loading images that take more memory once decompressed (e.g. 4D atlases)
+    memory_guard_mb = c.Type(int, default=1000)
     figure = c.Optional(c.Type(str))
     """Site path of the composite figure without extension (download links in the mosaic)."""
 
@@ -199,6 +201,7 @@ class GalleryPlugin(BasePlugin[GalleryConfig]):
             ],
             'files': [{k: f[k] for k in keep if f.get(k) is not None} for f in record['files']],
             'guard': self.config.size_guard_mb * 1000**2,
+            'memory_guard': self.config.memory_guard_mb * 1000**2,
             # The template's license: the page compares it with the licenses of the files shown
             'license': {
                 k: lic.get(k)

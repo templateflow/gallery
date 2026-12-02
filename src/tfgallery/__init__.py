@@ -1,6 +1,6 @@
 """Template gallery and profile pages for the TemplateFlow Archive."""
 
-__version__ = '0.4.0'
+__version__ = '0.4.1'
 
 #: Default location of the TemplateFlow Archive's data on S3
 S3_BASE_URL = 'https://templateflow.s3.amazonaws.com'
