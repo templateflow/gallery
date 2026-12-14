@@ -13,7 +13,13 @@ This package builds a static, browsable profile for each template:
 - an Atlases tab with one card per atlas family: pick a variant and load it, with region
   names on hover;
 - Python (`templateflow.api.get`) and DataLad snippets for every file, for the python
-  client 26.0 (TemplateFlow 2.0 names) and, with their earlier names, for clients 25.x.
+  client 26.0 (TemplateFlow 2.0 names) and, with their earlier names, for clients 25.x
+  (tabs in "Get it" choose the client of every snippet);
+- the template's README.md ("About this template"), a page for each atlas (its metadata,
+  publications, `docs/atlases/<label>.md` page and files), pages for the other Markdown
+  documents and the license texts of `docs/`, and the Archive's shared atlas pages and
+  license texts. Links between them follow relative links and TemplateFlow URIs
+  (`tf::docs/atlases/<label>.md`, `tf:<template>:<path>`).
 
 It powers <https://www.templateflow.org/templates/> and the previews of templates under
 review at <https://www.templateflow.org/intake-previews/>.
@@ -29,8 +35,8 @@ review at <https://www.templateflow.org/intake-previews/>.
 2. `tfgallery thumbs` renders one thumbnail per template (an axial slice, or a shaded
    surface), skipping templates whose source file did not change.
 3. `tfgallery figure` composes the thumbnails into the TemplateFlow templates figure.
-4. The `tfgallery` mkdocs plugin generates the gallery page and one profile page per
-   template from `templates.json`.
+4. The `tfgallery` mkdocs plugin generates the gallery page, one profile page per
+   template and the pages of atlases, documents and license texts from `templates.json`.
 
 ```bash
 tfgallery index --skeleton templateflow-skel-v2.zip --legacy-skeleton templateflow-skel.zip \
@@ -47,7 +53,16 @@ plugins:
   - search
   - tfgallery:
       data_dir: gallery-data
+      # Optional (defaults shown)
+      route: templates            # gallery, profiles, /templates/<id>/atlases/<label>/
+      atlas_route: atlases        # shared atlas pages of the Archive
+      license_route: licenses     # license texts of the Archive
+      client_release: prerelease  # 'final' once the python client 26.0 is released
 ```
+
+Markdown documents are untrusted on the intake site: raw HTML in them is escaped, links keep
+only the http, https and mailto schemes (or resolve to a page or file of the Archive), and
+images are dropped.
 
 Templates under review are indexed from local datasets instead (git clones of the
 submissions, without their annexed content), and their thumbnails rendered from local

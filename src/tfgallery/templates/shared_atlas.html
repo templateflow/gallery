@@ -1,0 +1,14 @@
+<div class="tfg tfg-page" id="tfg-page">
+  <p class="tfg-crumbs"><a href="{{ urls.gallery }}">{{ cfg.title }}</a> / Atlases /</p>
+  <h1 class="tfg-page__title">{{ label }}</h1>
+  {% if doc.title and doc.title != label %}<p class="tfg-head__name">{{ doc.title }}</p>{% endif %}
+  <h2>Templates that hold it</h2>
+  {% if holders %}
+  <ul class="tfg-links">
+    {% for h in holders %}<li>{% if h.url %}<a href="{{ h.url }}">{{ h.record.id }}</a>{% else %}{{ h.record.id }}{% endif %}: {{ h.record.name }} <span class="tfg-muted">({{ h.atlas.files | length }} file{{ 's' if h.atlas.files | length != 1 else '' }})</span></li>{% endfor %}
+  </ul>
+  {% else %}<p class="tfg-muted">No template of the Archive holds an atlas labelled {{ label }}.</p>{% endif %}
+  <h2>About this atlas</h2>
+  <div class="tfg-md">{{ doc.html }}</div>
+  <p class="tfg-muted">From <code>docs/atlases/{{ label }}.md</code> of the TemplateFlow Archive.</p>
+</div>

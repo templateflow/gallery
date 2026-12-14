@@ -1,0 +1,7 @@
+<div class="tfg tfg-page" id="tfg-page">
+  {% if cfg.banner %}<p class="tfg-banner">{{ cfg.banner }}</p>{% endif %}
+  <p class="tfg-crumbs"><a href="{{ urls.gallery }}">{{ cfg.title }}</a> / <a href="{{ profile }}">{{ t.id }}</a> /</p>
+  <h1 class="tfg-page__title">{{ doc.title or path }}</h1>
+  <div class="tfg-md">{{ doc.html }}</div>
+  <p class="tfg-muted">From <code>{{ path }}</code> of <a href="{{ profile }}">{{ t.id }}</a>.</p>
+</div>

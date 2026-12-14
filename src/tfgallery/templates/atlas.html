@@ -1,0 +1,46 @@
+{% from '_macros.html' import license_block, references %}
+<div class="tfg tfg-page" id="tfg-page">
+  {% if cfg.banner %}<p class="tfg-banner">{{ cfg.banner }}</p>{% endif %}
+  <p class="tfg-crumbs"><a href="{{ urls.gallery }}">{{ cfg.title }}</a> / <a href="{{ profile }}">{{ t.id }}</a> / Atlases /</p>
+  <h1 class="tfg-page__title">{{ atlas.family }}</h1>
+  {% if meta.Name and meta.Name != atlas.family %}<p class="tfg-head__name">{{ meta.Name }}</p>{% endif %}
+  <p class="tfg-muted">An atlas of the <a href="{{ profile }}">{{ t.id }}</a> template{% if shared %}, also described on <a href="{{ shared }}">its page for every template that holds it</a>{% endif %}.</p>
+
+  <dl class="tfg-dl">
+    {% if meta.Description %}<dt>Description</dt><dd>{{ meta.Description }}</dd>{% endif %}
+    {% if meta.Authors %}<dt>Authors</dt><dd>{{ meta.Authors if meta.Authors is string else meta.Authors | join(', ') }}</dd>{% endif %}
+    {% if meta.Curators %}<dt>Curators</dt><dd>{{ meta.Curators if meta.Curators is string else meta.Curators | join(', ') }}</dd>{% endif %}
+    <dt>License</dt>
+    <dd>
+      {% if lic %}{{ license_block(lic, license_texts) }}
+      {% elif unrecorded %}<p class="tfg-muted">TemplateFlow does not record a license for this atlas: check its publications before you use or share it.</p>
+      {% else %}<p class="tfg-muted">Its files carry the <a href="{{ profile }}#license">license of the template</a>{% if meta.License %} (its metadata state &ldquo;{{ meta.License }}&rdquo;){% endif %}.</p>{% endif %}
+    </dd>
+    {% if derived_from %}<dt>Derived from</dt><dd>{% if derived_from.url %}<a href="{{ derived_from.url }}">{{ derived_from.label }}</a>{% else %}{{ derived_from.label }}{% endif %}</dd>{% endif %}
+    {% if meta.HowToAcknowledge %}<dt>How to acknowledge</dt><dd>{{ meta.HowToAcknowledge }}</dd>{% endif %}
+  </dl>
+
+  {% if atlas.references %}
+  <h2>Publications</h2>
+  {{ references(atlas.references, '') }}
+  {% endif %}
+
+  {% if doc %}
+  <h2>About this atlas</h2>
+  <div class="tfg-md">{{ doc.html }}</div>
+  <p class="tfg-muted">From <code>{{ atlas.readme or ('docs/atlases/' ~ atlas.family ~ '.md') }}</code> of {{ t.id }}.</p>
+  {% endif %}
+
+  <h2>Files <small>{{ files | length }}</small></h2>
+  <p class="tfg-muted">Open a file in the viewer of <a href="{{ profile }}">{{ t.id }}</a>, where its Files panel also gives the Python snippet of each file.</p>
+  {% set fold = files | length > 30 %}
+  {% if fold %}<details class="tfg-details"><summary>All {{ files | length }} files</summary>{% endif %}
+  <ul class="tfg-page__files">
+    {% for f in files %}
+    <li><code>{{ f.path }}</code>{% if f.size %} <span class="tfg-muted">{{ f.size | filesize }}</span>{% endif %}
+      {% if f.view %}<a href="{{ f.view }}">View</a>{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% if fold %}</details>{% endif %}
+</div>
+<script type="module" src="{{ urls.static }}/pages.js"></script>
