@@ -67,12 +67,12 @@ def test_uris_and_relative_links():
     assert relative_path('tpl-A/README.md', '../../x') is None
 
 
-def _site(archive2, tmp_path, release=None):
+def _site(archive2, tmp_path, release=None, root=True, archive_url=None):
     source = SkeletonSource(
         archive2['v2'],
         list_s3=False,
         legacy_skeleton=archive2['legacy'],
-        archive_root=archive2['root'],
+        archive_root=archive2['root'] if root else None,
     )
     data_dir = tmp_path / 'data'
     build_index(source, data_dir, offline=True)
@@ -85,7 +85,9 @@ def _site(archive2, tmp_path, release=None):
         'theme: {name: mkdocs}\n'
         'plugins:\n'
         '  - tfgallery:\n'
-        f'      data_dir: {data_dir}\n' + (f'      client_release: {release}\n' if release else '')
+        f'      data_dir: {data_dir}\n'
+        + (f'      client_release: {release}\n' if release else '')
+        + (f'      archive_url: {archive_url}\n' if archive_url else '')
     )
     mkdocs_build.build(load_config(str(config_file), strict=True))
     return tmp_path / 'site'
@@ -173,6 +175,29 @@ def test_atlas_page(site2):
     tissue = _main(site2 / 'templates/Neo/atlases/Tissue/index.html')
     assert '<a href="../../../../licenses/CC0-1.0/">Read the text of CC0-1.0</a>' in tissue
     assert 'About this atlas' not in tissue
+
+
+def test_archive_links_without_the_archive(archive2, tmp_path):
+    """Without the Archive's pages (previews), tf:: links go to the site that has them."""
+
+    def about(site):
+        html = _main(site / 'templates/Neo/index.html')
+        return html[html.index('id="about"') : html.index('id="publications"')]
+
+    plain = about(_site(archive2, tmp_path / 'plain', root=False))
+    assert not (tmp_path / 'plain/site/atlases').exists()
+    assert '<code>tf::docs/atlases/Shared.md</code>' in plain
+    assert 'atlases/Shared/' not in plain
+    linked = about(
+        _site(archive2, tmp_path / 'linked', root=False, archive_url='https://example.org/')
+    )
+    assert (
+        '<a href="https://example.org/atlases/Shared/"><code>tf::docs/atlases/Shared.md</code></a>'
+        in linked
+    )
+    assert '<a href="https://example.org/licenses/CC0-1.0/">' in linked
+    # The template's own pages stay on this site
+    assert '<a href="atlases/Lobes/"><code>tf:Neo:docs/atlases/Lobes.md</code></a>' in linked
 
 
 def test_license_and_shared_pages(site2):
