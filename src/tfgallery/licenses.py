@@ -49,12 +49,114 @@ def normalize_string(raw: str) -> str:
     return re.sub(r'[^a-z0-9]+', ' ', raw.lower()).strip()
 
 
-def parse_expression(raw: str) -> tuple[list[str], str] | None:
-    """The license ids of an SPDX license expression and how they combine.
+class _Invalid(ValueError):
+    """Not an SPDX license expression."""
 
-    Returns ``(ids, operator)``: ``operator`` is ``AND``, ``OR`` (only ``OR`` between the
-    ids) or ``''`` (a single id). Exceptions (``WITH``) are left out of the ids. None when
-    ``raw`` is not an expression.
+
+def _tokens(text: str) -> list[str]:
+    pieces = []
+    pos = 0
+    while pos < len(text):
+        match = _TOKEN.match(text, pos)
+        if not match:
+            raise _Invalid(text)
+        pieces.append(match.group(1))
+        pos = match.end()
+    return pieces
+
+
+def parse_tree(raw: str) -> Any:
+    """The structure of an SPDX license expression: an id, or ``(operator, [parts])``.
+
+    As in SPDX, ``WITH`` binds tightest (its exception is left out), then ``AND``, then
+    ``OR``, and parentheses group. None when ``raw`` is not an expression.
+
+    >>> parse_tree('CC-BY-4.0')
+    'CC-BY-4.0'
+    >>> parse_tree('MIT OR (CC-BY-NC-4.0 AND LicenseRef-D99)')
+    ('OR', ['MIT', ('AND', ['CC-BY-NC-4.0', 'LicenseRef-D99'])])
+    >>> parse_tree('MIT OR CC0-1.0 AND LicenseRef-D99')
+    ('OR', ['MIT', ('AND', ['CC0-1.0', 'LicenseRef-D99'])])
+    >>> parse_tree('(MIT AND CC0-1.0) AND GPL-2.0-or-later WITH Classpath-exception-2.0')
+    ('AND', ['MIT', 'CC0-1.0', 'GPL-2.0-or-later'])
+    >>> parse_tree('See LICENSE file') is None
+    True
+    """
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    try:
+        pieces = _tokens(raw.strip())
+    except _Invalid:
+        return None
+    pos = 0
+
+    def peek() -> str | None:
+        return pieces[pos].upper() if pos < len(pieces) else None
+
+    def take() -> str:
+        nonlocal pos
+        if pos >= len(pieces):
+            raise _Invalid(raw)
+        pos += 1
+        return pieces[pos - 1]
+
+    def is_id(part: str) -> bool:
+        return part not in '()' and part.upper() not in _OPERATORS and bool(_ID.match(part))
+
+    def term() -> Any:
+        part = take()
+        if part == '(':
+            node = either()
+            if take() != ')':
+                raise _Invalid(raw)
+            return node
+        if not is_id(part):
+            raise _Invalid(raw)
+        if peek() == 'WITH':
+            take()
+            if not is_id(take()):
+                raise _Invalid(raw)
+        return part
+
+    def joined(operator: str, parts: list[Any]) -> Any:
+        if len(parts) == 1:
+            return parts[0]
+        flat: list[Any] = []
+        for part in parts:
+            same = isinstance(part, tuple) and part[0] == operator
+            flat.extend(part[1] if same else [part])
+        return (operator, flat)
+
+    def both() -> Any:
+        parts = [term()]
+        while peek() == 'AND':
+            take()
+            parts.append(term())
+        return joined('AND', parts)
+
+    def either() -> Any:
+        parts = [both()]
+        while peek() == 'OR':
+            take()
+            parts.append(both())
+        return joined('OR', parts)
+
+    try:
+        tree = either()
+    except _Invalid:
+        return None
+    return tree if pos == len(pieces) else None
+
+
+def _leaves(node: Any) -> list[str]:
+    return [node] if isinstance(node, str) else [i for part in node[1] for i in _leaves(part)]
+
+
+def parse_expression(raw: str) -> tuple[list[str], str] | None:
+    """The license ids of an SPDX license expression and its outermost operator.
+
+    Returns ``(ids, operator)``: ``operator`` is ``AND``, ``OR`` or ``''`` (a single id).
+    Exceptions (``WITH``) are left out of the ids. None when ``raw`` is not an expression.
 
     >>> parse_expression('CC-BY-4.0')
     (['CC-BY-4.0'], '')
@@ -65,51 +167,10 @@ def parse_expression(raw: str) -> tuple[list[str], str] | None:
     >>> parse_expression('See LICENSE file') is None
     True
     """
-    if not isinstance(raw, str) or not raw.strip():
+    tree = parse_tree(raw)
+    if tree is None:
         return None
-    pieces = []
-    pos = 0
-    text = raw.strip()
-    while pos < len(text):
-        match = _TOKEN.match(text, pos)
-        if not match:
-            return None
-        pieces.append(match.group(1))
-        pos = match.end()
-    ids: list[str] = []
-    operators: set[str] = set()
-    depth = 0
-    expect_id = True
-    after_with = False
-    for part in pieces:
-        upper = part.upper()
-        if part == '(':
-            if not expect_id:
-                return None
-            depth += 1
-        elif part == ')':
-            if expect_id or depth == 0:
-                return None
-            depth -= 1
-        elif upper in _OPERATORS:
-            if expect_id:
-                return None
-            if upper == 'WITH':
-                after_with = True
-            else:
-                operators.add(upper)
-            expect_id = True
-        else:
-            if not expect_id or not _ID.match(part):
-                return None
-            if not after_with:
-                ids.append(part)
-            after_with = False
-            expect_id = False
-    if expect_id or depth:
-        return None
-    operator = '' if len(ids) == 1 else ('OR' if operators == {'OR'} else 'AND')
-    return ids, operator
+    return _leaves(tree), '' if isinstance(tree, str) else tree[0]
 
 
 def spdx_header(text: str | None) -> str | None:
@@ -152,23 +213,37 @@ def from_expression(expression: str) -> dict[str, Any] | None:
     >>> record = from_expression('CC-BY-4.0 AND LicenseRef-FMRIB-FSL')
     >>> record['family'], record['commercial'], record['ids']
     ('noncommercial', False, ['CC-BY-4.0', 'LicenseRef-FMRIB-FSL'])
+    >>> record = from_expression('MIT OR (CC-BY-NC-4.0 AND LicenseRef-D99)')
+    >>> record['label'], record['family'], record['commercial']
+    ('MIT OR (CC BY-NC 4.0 AND D99 terms)', 'permissive', True)
     >>> from_expression('CC-BY-4') is None
     True
     """
-    parsed = parse_expression(expression)
-    if parsed is None:
+    tree = parse_tree(expression)
+    if tree is None:
         return None
-    ids, operator = parsed
-    parts = [definition(i) for i in ids]
-    if not any(p['known'] or p['id'].split(':')[-1].startswith('LicenseRef-') for p in parts):
+    ids = _leaves(tree)
+    if not any(definition(i)['known'] or i.split(':')[-1].startswith('LicenseRef-') for i in ids):
         return None
-    if len(parts) == 1:
-        record = dict(parts[0])
-    else:
-        record = _combine(parts, operator)
+    record = _record(tree)
+    if not isinstance(tree, str):
         record['id'] = expression.strip()
     record['ids'] = ids
-    record['operator'] = operator
+    record['operator'] = '' if isinstance(tree, str) else tree[0]
+    return record
+
+
+def _record(node: Any) -> dict[str, Any]:
+    """The record of one node of an expression tree (see :func:`parse_tree`)."""
+    if isinstance(node, str):
+        return dict(definition(node))
+    operator, children = node
+    parts = [_record(child) for child in children]
+    record = _combine(parts, operator)
+    record['label'] = f' {operator} '.join(
+        part['label'] if isinstance(child, str) else f'({part["label"]})'
+        for child, part in zip(children, parts, strict=True)
+    )
     return record
 
 
@@ -191,7 +266,6 @@ def _combine(parts: list[dict[str, Any]], operator: str) -> dict[str, Any]:
 
     allows, requires = (every, some) if operator == 'AND' else (some, every)
     return {
-        'label': f' {operator} '.join(p['label'] for p in parts),
         'family': family,
         'url': None,
         'commercial': allows([p['commercial'] for p in parts]),

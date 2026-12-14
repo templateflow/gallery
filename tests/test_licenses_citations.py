@@ -59,6 +59,30 @@ def test_spdx_expressions():
     assert licenses.parse_expression('(MIT') is None
 
 
+def test_mixed_expressions_keep_their_grouping():
+    # OR offers a choice: MIT alone allows commercial use
+    choice = licenses.resolve('X', 'MIT OR (CC-BY-NC-4.0 AND LicenseRef-D99)')
+    assert (choice['label'], choice['family'], choice['commercial']) == (
+        'MIT OR (CC BY-NC 4.0 AND D99 terms)',
+        'permissive',
+        True,
+    )
+    assert choice['ids'] == ['MIT', 'CC-BY-NC-4.0', 'LicenseRef-D99']
+    # AND binds tighter than OR, as in SPDX
+    assert licenses.parse_tree('MIT OR CC-BY-NC-4.0 AND LicenseRef-D99') == licenses.parse_tree(
+        'MIT OR (CC-BY-NC-4.0 AND LicenseRef-D99)'
+    )
+    # Every option of the AND applies
+    both = licenses.resolve('X', '(MIT OR CC0-1.0) AND CC-BY-NC-4.0')
+    assert (both['label'], both['family'], both['commercial']) == (
+        '(MIT OR CC0 1.0) AND CC BY-NC 4.0',
+        'noncommercial',
+        False,
+    )
+    for broken in ('MIT OR', '(MIT AND)', 'MIT CC0-1.0', 'MIT WITH', '()', 'MIT) OR (CC0-1.0'):
+        assert licenses.parse_tree(broken) is None, broken
+
+
 def test_unknown_template_uses_aliases():
     assert licenses.resolve('NewTemplate', 'CC-BY 4.0')['id'] == 'CC-BY-4.0'
     assert licenses.resolve('NewTemplate', 'CC-by-nc-sa-4.0 International')['family'] == (
