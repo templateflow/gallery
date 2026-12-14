@@ -738,7 +738,7 @@ def _atlas_record(
     }
 
 
-_LICENSE_KEYS = ('id', 'label', 'family', 'url', 'summary', *licenses.PERMISSIONS)
+_LICENSE_KEYS = ('id', 'ids', 'label', 'family', 'url', 'summary', *licenses.PERMISSIONS)
 
 
 def license_texts(
@@ -856,6 +856,15 @@ def build_template(
                     row.update(_lookup(tpl, dseg_tsv, 'probseg', lut_dir, lut_cache))
         rows.append(row)
 
+    # What clients 25.x see differently, sidecars included (counted before they are folded)
+    legacy_counts = (
+        {
+            'renamed': sum(1 for r in rows if r.get('legacy_name')),
+            'new': sum(1 for r in rows if r.get('needs_26')),
+        }
+        if legacy
+        else None
+    )
     # Sidecars are reachable from their data file; list only the unattached ones
     rows = [r for r in rows if r['path'] not in attached]
 
@@ -878,6 +887,11 @@ def build_template(
     for label in table:
         if label not in families:
             LOGGER.warning('%s: atlas-%s is described but has no files', tpl.id, label)
+    # The publications of each atlas, for its page
+    for family in families.values():
+        family['references'] = citations.resolve_references(
+            _as_list((family['meta'] or {}).get('ReferencesAndLinks')), cache, offline=offline
+        )
 
     view = default_view(downloadable, md, tpl.sizes)
     cohorts = _cohorts(md, parsed, tpl.texts.get(f'tpl-{tpl.id}_cohorts.tsv'))
@@ -954,6 +968,8 @@ def build_template(
         'thumbnail_etag': None,
         'atlases': sorted(families.values(), key=lambda a: a['family'].lower()),
         'n_files': len(tpl.paths),
+        # Files clients 25.x reach under another name, and files they cannot reach
+        'legacy': legacy_counts,
         'total_size': sum(tpl.sizes.get(p, 0) for p in tpl.paths) or None,
         'files': rows,
     }
@@ -1103,6 +1119,15 @@ def build_index(
             record['thumbnail_etag'] = tpl.etags.get(record['thumbnail_source'])
         records.append(record)
 
+    # The publications of the atlases (known once their metadata are read)
+    atlas_refs = [r['raw'] for rec in records for a in rec['atlases'] for r in a['references']]
+    if not offline and atlas_refs:
+        citations.prefetch(atlas_refs, cache)
+        for rec in records:
+            for atlas in rec['atlases']:
+                atlas['references'] = citations.resolve_references(
+                    [r['raw'] for r in atlas['references']], cache, offline=True
+                )
     tf_ref = citations.resolve_references([tf_doi], cache, offline=True)[0]
     cache.save()
     index = {

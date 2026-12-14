@@ -1,8 +1,9 @@
-{% from '_macros.html' import license_badge, permissions, copy_button %}
+{% from '_macros.html' import license_badge, permissions, copy_button, references %}
 {% set lic = t.license %}
 {% set default_file = (t.files | selectattr('path', 'equalto', t.default.layers[0]) | first) if t.default else None %}
 <div class="tfg tfg-profile" id="tfg-profile"
      data-tfg-data="{{ urls.data }}/{{ t.id }}.json"
+     data-tfg-pages="{{ pages | tojson_attr }}"
      data-tfg-niivue="{{ cfg.niivue_url }}">
   {% if cfg.banner %}<p class="tfg-banner">{{ cfg.banner }}</p>{% endif %}
 
@@ -32,6 +33,13 @@
         {% if r.pr_url %}<a href="{{ r.pr_url }}" rel="noopener">Pull request{% if r.pr %} #{{ r.pr }}{% endif %}</a>{% endif %}
         {% if r.repo %}<span class="tfg-sep">&middot;</span><a href="{{ r.repo }}{% if r.commit %}/tree/{{ r.commit }}{% endif %}" rel="noopener">{{ r.repo | replace('https://github.com/', '') }}{% if r.commit %}@{{ r.commit[:7] }}{% endif %}</a>{% endif %}
       </p>
+      {% if r.validation and r.validation.summary %}{% set v = r.validation %}{% set n = v.summary %}
+      <p class="tfg-review tfg-review__validation{{ ' has-errors' if n.error else '' }}">
+        <span class="tfg-k">Validation</span>
+        {{ n.error or 0 }} error{{ '' if n.error == 1 else 's' }}, {{ n.warning or 0 }} warning{{ '' if n.warning == 1 else 's' }}
+        <span class="tfg-muted">({{ v.mode or 'strict' }} mode{% if v.ruleset %}, rule set {{ v.ruleset }}{% endif %})</span>
+      </p>
+      {% endif %}
       {% endif %}
     </div>
     <div class="tfg-head__license" data-tfg-license>
@@ -124,6 +132,7 @@
 
   <nav class="tfg-tabs" aria-label="Sections">
     <a href="#overview">Overview</a>
+    {% if about %}<a href="#about">About</a>{% endif %}
     <a href="#publications">Publications</a>
     <a href="#get-it">Get it</a>
   </nav>
@@ -134,7 +143,7 @@
     <dl class="tfg-dl">
       {% if t.authors %}<dt>Authors</dt><dd>{{ t.authors | join(', ') }}</dd>{% endif %}
       {% if t.curators %}<dt>Curators</dt><dd>{{ t.curators | join(', ') }}</dd>{% endif %}
-      <dt>License</dt>
+      <dt id="license">License</dt>
       <dd>
         {{ license_badge(lic) }}
         {% if lic.url %}<a href="{{ lic.url }}" rel="noopener">{{ lic.id }}</a>{% endif %}
@@ -157,7 +166,9 @@
       {% if t.version %}<dt>Version</dt><dd>{{ t.version }}</dd>{% endif %}
       {% if t.atlases %}
       <dt>Atlases</dt>
-      <dd>{% for a in t.atlases %}<button type="button" class="tfg-chip" data-focus-family="{{ a.family }}">{{ a.family }} <small>{{ a.files | length }}</small></button> {% endfor %}</dd>
+      <dd>{% for a in t.atlases %}<button type="button" class="tfg-chip" data-focus-family="{{ a.family }}">{{ a.family }} <small>{{ a.files | length }}</small></button> {% endfor %}
+        <br><span class="tfg-muted">Each atlas has its own page:
+        {% for a in t.atlases %}{% if pages.atlases[a.family] %}<a href="{{ pages.atlases[a.family] }}">{{ a.family }}</a>{{ ', ' if not loop.last else '' }}{% endif %}{% endfor %}.</span></dd>
       {% endif %}
     </dl>
 
@@ -207,29 +218,18 @@
     {% endif %}
   </section>
 
+  {% if about %}
+  <section id="about" class="tfg-section">
+    <h2>About this template</h2>
+    <div class="tfg-md">{{ about }}</div>
+    <p class="tfg-muted">From the template's README.md.</p>
+  </section>
+  {% endif %}
+
   <section id="publications" class="tfg-section">
     <h2>Publications</h2>
     {% set papers = t.references | selectattr('doi') | list %}
-    {% set links = t.references | rejectattr('doi') | list %}
-    {% if papers %}
-    <ol class="tfg-refs">
-      {% for r in papers %}
-      <li>
-        {% if r.citation %}{{ r.citation }}{% else %}{{ r.raw }}{% endif %}
-        <a href="{{ r.url }}" rel="noopener">doi:{{ r.doi }}</a>
-        {% if r.bibtex %}{{ copy_button(r.bibtex, 'Copy BibTeX') }}{% endif %}
-      </li>
-      {% endfor %}
-    </ol>
-    {% else %}
-    <p class="tfg-muted">No publication with a DOI is listed for this template.</p>
-    {% endif %}
-    {% if links %}
-    <h3>Links</h3>
-    <ul class="tfg-links">
-      {% for r in links %}<li>{% if r.url %}<a href="{{ r.url }}" rel="noopener">{{ r.raw }}</a>{% else %}{{ r.raw }}{% endif %}</li>{% endfor %}
-    </ul>
-    {% endif %}
+    {{ references(t.references, 'No publication with a DOI is listed for this template.') }}
 
     <div class="tfg-cite">
       <h3>How to cite</h3>
@@ -251,18 +251,26 @@
     <h2>Get it</h2>
     {% if source.kind == 'archive' %}
     <h3>Python</h3>
-    <p>With the <a href="https://www.templateflow.org/python-client/">TemplateFlow Python client</a> (<code>pip install templateflow</code>). Every file in the panel has its own snippet.</p>
-    {% set py %}from templateflow import api as tflow
-
-# List the files of {{ t.id }}
-tflow.ls({{ t.id | pyrepr }})
-{% if default_file and default_file.snippet %}
-# Download the image shown in the viewer
-{{ default_file.snippet }}
-{% endif %}
-# The template's metadata
-tflow.get_metadata({{ t.id | pyrepr }}){% endset %}
-    <div class="tfg-code">{{ copy_button(py) }}<pre><code>{{ py }}</code></pre></div>
+    <p>With the <a href="https://www.templateflow.org/python-client/">TemplateFlow Python client</a>. Every file in the panel has its own snippet{% if clients | length > 1 %}, for the client chosen here{% endif %}.</p>
+    <div class="tfg-client" data-tfg-client>
+      {% if clients | length > 1 %}
+      <div class="tfg-client__tabs" role="tablist" aria-label="Python client">
+        {% for c in clients %}
+        <button type="button" role="tab" id="tfg-client-{{ c.key }}" aria-controls="tfg-client-pane-{{ c.key }}" aria-selected="{{ 'true' if loop.first else 'false' }}"{% if not loop.first %} tabindex="-1"{% endif %} data-client="{{ c.key }}">{{ c.label }}</button>
+        {% endfor %}
+      </div>
+      {% endif %}
+      {% for c in clients %}
+      <div class="tfg-client__pane"{% if clients | length > 1 %} role="tabpanel" id="tfg-client-pane-{{ c.key }}" aria-labelledby="tfg-client-{{ c.key }}"{% endif %}{% if not loop.first %} hidden{% endif %}>
+        {% if clients | length == 1 %}<p class="tfg-muted">Python client {{ c.label }}.</p>{% endif %}
+        <div class="tfg-code">{{ copy_button(c.install) }}<pre><code>{{ c.install }}</code></pre></div>
+        {% if c.key == '25' %}
+        <p class="tfg-note">Clients 25.x see the names files had before TemplateFlow 2.0{% if c.renamed %} ({{ c.renamed }} file{{ 's' if c.renamed != 1 else '' }} of {{ t.id }} had another name){% endif %}: their snippets use those names.{% if c.new %} {{ c.new }} file{{ 's are' if c.new != 1 else ' is' }} new in TemplateFlow 2.0 and need{{ '' if c.new != 1 else 's' }} the client 26.0.{% endif %}</p>
+        {% endif %}
+        <div class="tfg-code">{{ copy_button(c.code) }}<pre><code>{{ c.code }}</code></pre></div>
+      </div>
+      {% endfor %}
+    </div>
 
     <h3>DataLad</h3>
     <p>The TemplateFlow Archive is a <a href="https://www.datalad.org">DataLad</a> dataset; each template is a subdataset.</p>

@@ -1,0 +1,14 @@
+{% from '_macros.html' import license_block %}
+<div class="tfg tfg-page" id="tfg-page">
+  {% if cfg.banner %}<p class="tfg-banner">{{ cfg.banner }}</p>{% endif %}
+  <p class="tfg-crumbs"><a href="{{ urls.gallery }}">{{ cfg.title }}</a> /{% if t %} <a href="{{ profile }}">{{ t.id }}</a> /{% endif %} Licenses /</p>
+  <h1 class="tfg-page__title">{{ lic.label }}</h1>
+  {{ license_block(lic) }}
+  {% if not lic.known %}<p class="tfg-muted">TemplateFlow has not summarized this license: read its text.</p>{% endif %}
+  {% if users %}
+  <p>Used by {% for u in users %}{% if u.url %}<a href="{{ u.url }}">{{ u.name }}</a>{% else %}{{ u.name }}{% endif %}{{ ', ' if not loop.last else '.' }}{% endfor %}</p>
+  {% endif %}
+  <h2>Text</h2>
+  <pre class="tfg-pre" tabindex="0">{{ text }}</pre>
+  <p class="tfg-muted">From <code>docs/licenses/{{ lic.id }}.txt</code> of {% if t %}<a href="{{ profile }}">{{ t.id }}</a>{% else %}the TemplateFlow Archive{% endif %}. The summary above is not legal advice: the text is what applies.</p>
+</div>

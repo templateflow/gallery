@@ -21,3 +21,36 @@
 {% macro copy_button(text, label='Copy') %}
 <button type="button" class="tfg-btn tfg-btn--small" data-copy="{{ text }}" title="Copy to the clipboard">{{ label }}</button>
 {%- endmacro %}
+
+{# Publications (with a DOI, resolved) and other links of ReferencesAndLinks #}
+{% macro references(refs, empty='No publication with a DOI is listed.') %}
+{% set papers = refs | selectattr('doi') | list %}
+{% set links = refs | rejectattr('doi') | list %}
+{% if papers %}
+<ol class="tfg-refs">
+  {% for r in papers %}
+  <li>
+    {% if r.citation %}{{ r.citation }}{% else %}{{ r.raw }}{% endif %}
+    <a href="{{ r.url }}" rel="noopener">doi:{{ r.doi }}</a>
+    {% if r.bibtex %}{{ copy_button(r.bibtex, 'Copy BibTeX') }}{% endif %}
+  </li>
+  {% endfor %}
+</ol>
+{% elif empty %}
+<p class="tfg-muted">{{ empty }}</p>
+{% endif %}
+{% if links %}
+<h3>Links</h3>
+<ul class="tfg-links">
+  {% for r in links %}<li>{% if r.url %}<a href="{{ r.url }}" rel="noopener">{{ r.raw }}</a>{% else %}{{ r.raw }}{% endif %}</li>{% endfor %}
+</ul>
+{% endif %}
+{%- endmacro %}
+
+{# The license of a page's subject, with links to the texts the Archive holds #}
+{% macro license_block(lic, texts=[]) %}
+<p>{{ license_badge(lic) }}{% if lic.url %} <a href="{{ lic.url }}" rel="noopener">{{ lic.id }}</a>{% elif lic.id %} <code>{{ lic.id }}</code>{% endif %}</p>
+{{ permissions(lic) }}
+{% if lic.summary %}<p>{{ lic.summary }}</p>{% endif %}
+{% for x in texts if x.url %}<p><a href="{{ x.url }}">Read the text of {{ x.id }}</a></p>{% endfor %}
+{%- endmacro %}
