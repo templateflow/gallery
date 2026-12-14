@@ -78,6 +78,9 @@ class GalleryConfig(base.Config):
     """Where the license texts of the Archive (``docs/licenses/<id>.txt``) go."""
     client_release = c.Choice(('prerelease', 'final'), default='prerelease')
     """Whether the python client 26.0 is a pre-release (labels and install lines)."""
+    archive_url = c.Optional(c.Type(str))
+    """A site that serves the Archive's pages (e.g. https://www.templateflow.org), for links
+    to the shared atlas pages and license texts of an index without them (previews)."""
 
 
 def _environment() -> jinja2.Environment:
@@ -130,6 +133,7 @@ class GalleryPlugin(BasePlugin[GalleryConfig]):
         self.route = self.config.route.strip('/')
         self.atlas_route = self.config.atlas_route.strip('/')
         self.license_route = self.config.license_route.strip('/')
+        self.archive_url = (self.config.archive_url or '').rstrip('/')
         config.extra_css.append(f'{STATIC_PREFIX}/tfgallery.css')
         return config
 
@@ -438,7 +442,7 @@ class GalleryPlugin(BasePlugin[GalleryConfig]):
         """URLs of the files of the Archive, from ``page``."""
 
         def resolve(path: str) -> str | None:
-            target = self.targets.get(path)
+            target = self.targets.get(path) or self._archive_link(path)
             if target is None or '://' in target:
                 return target
             where, _, fragment = target.partition('#')
@@ -446,6 +450,16 @@ class GalleryPlugin(BasePlugin[GalleryConfig]):
             return f'{url}#{fragment}' if fragment else url
 
         return resolve
+
+    def _archive_link(self, path: str) -> str | None:
+        """The page of an Archive file on ``archive_url``, when this site has none."""
+        if not self.archive_url:
+            return None
+        if atlas := ATLAS_PAGE.fullmatch(path):
+            return f'{self.archive_url}/{self.atlas_route}/{atlas["label"]}/'
+        if text := LICENSE_TEXT.fullmatch(path):
+            return f'{self.archive_url}/{self.license_route}/{text["id"]}/'
+        return None
 
     def _page_url(self, page: Page, path: str) -> str | None:
         """The URL of a generated page (``path``: its site path), from ``page``."""

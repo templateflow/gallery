@@ -58,6 +58,8 @@ plugins:
       atlas_route: atlases        # shared atlas pages of the Archive
       license_route: licenses     # license texts of the Archive
       client_release: prerelease  # 'final' once the python client 26.0 is released
+      # archive_url: https://www.templateflow.org  # (previews) where tf:: links to the
+      #   Archive's shared atlas pages and license texts go, when this site has none
 ```
 
 Markdown documents are untrusted on the intake site: raw HTML in them is escaped, links keep
