@@ -8,7 +8,7 @@ import logging
 import math
 import re
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -289,6 +289,16 @@ def _number(value: Any) -> float | None:
     return number if math.isfinite(number) else None
 
 
+def _count(value: Any) -> int | None:
+    """A whole number from metadata or a TSV cell (None for fractions, ``n/a`` and text).
+
+    >>> _count(48), _count(48.0), _count('48'), _count(4.5), _count('n/a')
+    (48, 48, 48, None, None)
+    """
+    number = _number(value)
+    return int(number) if number is not None and number == int(number) else None
+
+
 def _text(value: Any) -> str | None:
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return f'{value:g}'
@@ -323,7 +333,6 @@ def _cohorts(
             if not ident:
                 continue
             lo, hi = _number(row.get('age_min')), _number(row.get('age_max'))
-            size = _number(row.get('sample_size'))
             out.append(
                 {
                     'id': ident,
@@ -331,7 +340,7 @@ def _cohorts(
                     'units': _text(row.get('age_units')),
                     'reference': _text(row.get('age_reference')),
                     'description': _text(row.get('description')),
-                    'sample_size': int(size) if size is not None and size.is_integer() else None,
+                    'sample_size': _count(row.get('sample_size')),
                     'sex': _text(row.get('sex')),
                     'extra': {},
                 }
@@ -341,7 +350,6 @@ def _cohorts(
         cohorts = cohorts if isinstance(cohorts, dict) else {}
         for key, spec in cohorts.items():
             spec = spec if isinstance(spec, dict) else {}
-            size = _number(spec.get('samplesize'))
             out.append(
                 {
                     'id': str(key),
@@ -349,7 +357,7 @@ def _cohorts(
                     'units': _text(spec.get('units')),
                     'reference': _text(spec.get('age_reference')),
                     'description': _text(spec.get('name')),
-                    'sample_size': int(size) if size is not None and size.is_integer() else None,
+                    'sample_size': _count(spec.get('samplesize')),
                     'sex': _text(spec.get('sex')),
                     # Resolutions of a cohort (res) are shown with the template's
                     'extra': {
@@ -1107,7 +1115,7 @@ def build_index(
     cache.save()
     index = {
         'schema': SCHEMA_VERSION,
-        'generated': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+        'generated': datetime.now(UTC).isoformat(timespec='seconds'),
         'source': source.info(),
         'templateflow_citation': tf_ref,
         # Documents at the root of the Archive (shared atlas pages, license texts)
