@@ -14,7 +14,8 @@ def _row(template, path):
 def test_index_written(index):
     data = json.loads((index['dir'] / 'templates.json').read_text())
     assert [t['id'] for t in data['templates']] == ['Foo', 'Rat', 'Surf']
-    assert data['schema'] == 1
+    assert data['schema'] == 2
+    assert data['archive'] is None
 
 
 def test_default_view_is_the_finest_plain_image(index):
@@ -290,7 +291,7 @@ def test_asset_licenses_in_the_index(tmp_path):
         'status': 'unrecorded'
     }
     assert [(a['name'], a['id']) for a in record['asset_licenses']] == [
-        ('Files with the desc-SPM12 entity (curated from SPM12)', 'GPL-2.0-only'),
+        ('Files with the desc-SPM12 entity (curated from SPM12)', 'GPL-2.0-or-later'),
         ('A', 'CC-BY-4.0'),
     ]
 

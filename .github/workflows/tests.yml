@@ -30,9 +30,15 @@ jobs:
 
   test:
     runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.13', '3.14', '3.15']  # SPEC 0
     steps:
       - uses: actions/checkout@v6
       - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: ${{ matrix.python-version }}
       - name: Install
         run: uv sync --extra render --group dev
       - name: Tests (incl. building a fixture site with the plugin)
@@ -41,9 +47,15 @@ jobs:
   slow:
     # Snippets checked against the real skeleton and the python client
     runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.13', '3.14', '3.15']  # SPEC 0
     steps:
       - uses: actions/checkout@v6
       - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: ${{ matrix.python-version }}
       - name: Install
         run: uv sync --extra render --group dev --group slow
       - name: Slow tests

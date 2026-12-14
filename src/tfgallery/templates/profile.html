@@ -11,6 +11,11 @@
       <p class="tfg-crumbs"><a href="{{ urls.gallery }}">{{ cfg.title }}</a> /</p>
       <div class="tfg-head__idrow">
         <h1 class="tfg-head__id">{{ t.id }}</h1>
+        {% if t.archive_version == '2.0' %}
+        <span class="tfg-version" title="File names and metadata follow TemplateFlow 2.0">TemplateFlow 2.0</span>
+        {% else %}
+        <span class="tfg-version tfg-version--legacy" title="Not migrated to TemplateFlow 2.0 yet: file names and metadata of TemplateFlow 1.x">TemplateFlow 1.x</span>
+        {% endif %}
         {% if t.cohorts | length > 1 %}
         {# Enabled by the page script: the cohort scopes the viewer and the panel #}
         <label class="tfg-cohort"><span class="tfg-k">Cohort</span>
@@ -136,7 +141,7 @@
         {% if lic.summary %}<br>{{ lic.summary }}{% endif %}
         {% for extra in lic.also %}<br>{{ extra.scope }}: {{ license_badge(extra) }}{% endfor %}
         {% if lic.note %}<br><span class="tfg-note">{{ lic.note }}</span>{% endif %}
-        {% if lic.raw and lic.raw != lic.label %}<br><span class="tfg-muted">As stated in template_description.json: &ldquo;{{ lic.raw }}&rdquo;</span>{% endif %}
+        {% if lic.raw and lic.raw not in (lic.label, lic.id) %}<br><span class="tfg-muted">As stated in template_description.json: &ldquo;{{ lic.raw }}&rdquo;</span>{% endif %}
         <br><button type="button" class="tfg-link" data-dialog="tfg-license">Read the full license</button>
         <p class="tfg-muted tfg-lic-scope">This is the license of the template. Atlases and other files may carry their own:
         {% if t.asset_licenses %}TemplateFlow records
@@ -145,6 +150,7 @@
         The viewer shows when the files in view carry a different or unrecorded license.</p>
       </dd>
       {% if t.species %}<dt>Species</dt><dd><em>{{ t.species }}</em></dd>{% endif %}
+      {% if t.participants %}<dt>Participants</dt><dd>{{ t.participants }}</dd>{% endif %}
       {% if t.rrid %}<dt>RRID</dt><dd><a href="{{ t.rrid.url }}" rel="noopener">{{ t.rrid.id }}</a></dd>{% endif %}
       {% if t.funding %}<dt>Funding</dt><dd>{{ t.funding | join('; ') }}</dd>{% endif %}
       {% if t.acknowledgements %}<dt>Acknowledgements</dt><dd>{{ t.acknowledgements }}</dd>{% endif %}
@@ -176,12 +182,17 @@
     <h3>Cohorts</h3>
     <div class="tfg-table-wrap">
       <table class="tfg-table">
-        <thead><tr><th scope="col">cohort</th><th scope="col">Age</th><th scope="col">Other</th></tr></thead>
+        {% set other = t.cohorts | selectattr('extra') | list %}
+        <thead><tr><th scope="col">cohort</th><th scope="col">Description</th><th scope="col">Age</th><th scope="col">Age reference</th><th scope="col">Sample size</th><th scope="col">Sex</th>{% if other %}<th scope="col">Other</th>{% endif %}</tr></thead>
         <tbody>
           {% for c in t.cohorts %}
           <tr><td><code>cohort-{{ c.id }}</code></td>
-              <td>{% if c.age %}{{ c.age | join(' to ') }} {{ c.units or '' }}{% endif %}</td>
-              <td>{% for k, v in c.extra.items() %}{{ k }}: {{ v }}{{ '; ' if not loop.last else '' }}{% endfor %}</td></tr>
+              <td>{{ c.description or '' }}</td>
+              <td>{% if c.age %}{{ '%g' | format(c.age[0]) }}{% if c.age[1] != c.age[0] %} to {{ '%g' | format(c.age[1]) }}{% endif %} {{ c.units or '' }}{% endif %}</td>
+              <td>{{ c.reference or '' }}</td>
+              <td>{{ c.sample_size if c.sample_size is not none else '' }}</td>
+              <td>{{ c.sex or '' }}</td>
+              {% if other %}<td>{% for k, v in c.extra.items() %}{{ k }}: {{ v }}{{ '; ' if not loop.last else '' }}{% endfor %}</td>{% endif %}</tr>
           {% endfor %}
         </tbody>
       </table>

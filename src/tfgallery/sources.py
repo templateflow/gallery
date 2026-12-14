@@ -1,8 +1,11 @@
 """Where template files, their text contents and their sizes come from.
 
-``SkeletonSource`` reads the TemplateFlow Archive: the skeleton zip (every path, plus the
-contents of git-tracked text files), the public S3 listing (sizes and ETags) and the
-``archive-state.json`` pushed by the superdataset (commits and dates).
+``SkeletonSource`` reads the TemplateFlow Archive: the skeleton zip (every path, the contents
+of git-tracked text files and, in the skeleton of TemplateFlow 2.0, the Archive's
+``renames.tsv`` and the size of every file), the public S3 listing (which files are served,
+and their ETags), the ``archive-state.json`` pushed by the superdataset (commits and dates),
+optionally the legacy skeleton (the names clients 25.x see) and a checkout of the
+superdataset (the documents at the root of the Archive).
 ``DatasetSource`` reads local template datasets (e.g. templates under review).
 """
 
@@ -107,18 +110,108 @@ class TemplateFiles:
     """Paths that can be downloaded from ``data_base_url`` (None: unknown, assume all)."""
     origin: str | None = None
     """Where the dataset can be cloned from (templates under review)."""
+    formerly: dict[str, list[str]] = field(default_factory=dict)
+    """Earlier names of renamed files (``renames.tsv``): ``{path: [old paths]}``."""
+    legacy_paths: list[str] | None = None
+    """Paths in the legacy skeleton, as clients 25.x see them (None: not known)."""
+    legacy_texts: dict[str, str] = field(default_factory=dict)
+    """Contents of the small text files of the legacy skeleton."""
+
+
+@dataclass
+class ArchiveRoot:
+    """Documents at the root of the Archive (the superdataset)."""
+
+    docs: dict[str, str] = field(default_factory=dict)
+    """``{path: text}`` of ``docs/atlases/*.md`` and ``docs/licenses/*.txt``."""
+    description: dict[str, Any] | None = None
+    """The Archive's ``dataset_description.json``."""
 
 
 class Source:
     """Base class: iterate over templates."""
 
     kind = 'archive'
+    archive_root: ArchiveRoot | None = None
 
     def templates(self) -> list[TemplateFiles]:
         raise NotImplementedError
 
     def info(self) -> dict[str, Any]:
         return {'kind': self.kind}
+
+
+#: Files at the root of the skeleton of TemplateFlow 2.0
+MANIFEST = '.templateflow/manifest.tsv'
+RENAMES = 'renames.tsv'
+
+
+def read_manifest(text: str) -> dict[str, int]:
+    """``{path: size}`` from the skeleton's manifest (``path``, ``size``, ``md5`` columns).
+
+    >>> read_manifest('path\\tsize\\tmd5\\ntpl-A/x.nii.gz\\t12\\tabc\\nbad line\\n')
+    {'tpl-A/x.nii.gz': 12}
+    """
+    sizes = {}
+    lines = text.splitlines()
+    header = lines[0].split('\t') if lines else []
+    if header[:2] != ['path', 'size']:
+        return sizes
+    for line in lines[1:]:
+        cells = line.split('\t')
+        if len(cells) >= 2 and cells[1].isdigit():
+            sizes[cells[0]] = int(cells[1])
+    return sizes
+
+
+def read_renames(text: str) -> list[tuple[str, str]]:
+    """``(old path, new path)`` rows of the Archive's ``renames.tsv``, without ``n/a`` rows.
+
+    An ``n/a`` row keeps an earlier file for older clients without naming a replacement.
+
+    >>> read_renames('old_path\\tnew_path\\ntpl-A/a.tsv\\ttpl-A/b.tsv\\ntpl-A/c.tsv\\tn/a\\n')
+    [('tpl-A/a.tsv', 'tpl-A/b.tsv')]
+    """
+    rows = []
+    for line in text.splitlines()[1:]:
+        cells = line.split('\t')
+        if len(cells) == 2 and cells[1] != 'n/a' and cells[0] and cells[1]:
+            rows.append((cells[0], cells[1]))
+    return rows
+
+
+#: Documents at the root of the Archive the gallery shows
+_ROOT_DOCS = (('docs/atlases', '.md'), ('docs/licenses', '.txt'))
+_DOC_NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._+-]*$')
+
+
+def read_archive_root(root: Path) -> ArchiveRoot:
+    """Shared atlas pages, license texts and ``dataset_description.json`` of the Archive.
+
+    ``root`` is a checkout of the superdataset (submodules are not needed). Symbolic links
+    are not followed.
+    """
+    found = ArchiveRoot()
+    for folder, suffix in _ROOT_DOCS:
+        base = root / folder
+        if not base.is_dir() or base.is_symlink():
+            continue
+        for path in sorted(base.iterdir()):
+            if path.suffix != suffix or not _DOC_NAME.match(path.name) or path.is_symlink():
+                continue
+            if path.is_file():
+                text = _decode(_read_regular(path))
+                if text is not None:
+                    found.docs[f'{folder}/{path.name}'] = text
+    description = root / 'dataset_description.json'
+    if description.is_file() and not description.is_symlink():
+        try:
+            data = json.loads(_read_regular(description))
+        except ValueError:
+            LOGGER.warning('Invalid dataset_description.json at the root of the Archive')
+        else:
+            found.description = data if isinstance(data, dict) else None
+    return found
 
 
 def _decode(data: bytes) -> str | None:
@@ -141,23 +234,35 @@ class SkeletonSource(Source):
         data_base_url: str = S3_BASE_URL,
         archive_state: Path | None = None,
         list_s3: bool = True,
+        legacy_skeleton: Path | None = None,
+        archive_root: Path | None = None,
     ):
         self.skeleton = Path(skeleton)
         self.data_base_url = data_base_url.rstrip('/')
         self.state = json.loads(Path(archive_state).read_text()) if archive_state else {}
         self.list_s3 = list_s3
+        self.legacy_skeleton = Path(legacy_skeleton) if legacy_skeleton else None
+        self.archive_root = read_archive_root(Path(archive_root)) if archive_root else None
 
     def info(self) -> dict[str, Any]:
         return {
             'kind': self.kind,
             'data_base_url': self.data_base_url,
             'superdataset': self.state.get('superdataset'),
+            'legacy_names': self.legacy_skeleton is not None,
         }
 
     def templates(self) -> list[TemplateFiles]:
         by_template: dict[str, TemplateFiles] = {}
         skipped: set[str] = set()
+        manifest: dict[str, int] = {}
+        renames: list[tuple[str, str]] = []
         with zipfile.ZipFile(self.skeleton) as archive:
+            names = set(archive.namelist())
+            if MANIFEST in names:
+                manifest = read_manifest(archive.read(MANIFEST).decode('utf-8', 'replace'))
+            if RENAMES in names:
+                renames = read_renames(archive.read(RENAMES).decode('utf-8', 'replace'))
             for info in archive.infolist():
                 if info.is_dir():
                     continue
@@ -175,15 +280,27 @@ class SkeletonSource(Source):
                     ),
                 )
                 tpl.paths.append(rel)
+                if info.filename in manifest:
+                    tpl.sizes[rel] = manifest[info.filename]
                 if info.file_size:
                     text = _decode(archive.read(info))
                     if text is not None:
                         tpl.texts[rel] = text
 
+        for old, new in renames:
+            top, _, rel = new.partition('/')
+            old_top, _, old_rel = old.partition('/')
+            if top in by_template and old_top == top and rel and old_rel:
+                by_template[top].formerly.setdefault(rel, []).append(old_rel)
+        if self.legacy_skeleton:
+            self._read_legacy(by_template)
+
         state = self.state.get('templates', {})
         for name, tpl in by_template.items():
             tpl.paths.sort()
             tpl.updated = state.get(name)
+            for olds in tpl.formerly.values():
+                olds.sort()
 
         if self.list_s3:
             names = sorted(by_template)
@@ -194,7 +311,10 @@ class SkeletonSource(Source):
                     if listing is None:  # unknown: sizes missing, availability not judged
                         continue
                     for rel, (size, etag) in listing.items():
-                        tpl.sizes[rel] = size
+                        # The manifest gives the size of every current file; S3 also holds
+                        # the earlier names, which stay served
+                        if not manifest:
+                            tpl.sizes[rel] = size
                         tpl.etags[rel] = etag
                     if listing:  # an empty listing most likely means it failed
                         tpl.available = set(listing)
@@ -207,6 +327,26 @@ class SkeletonSource(Source):
                                 ', '.join(missing[:3]),
                             )
         return [by_template[k] for k in sorted(by_template, key=str.lower)]
+
+    def _read_legacy(self, by_template: dict[str, TemplateFiles]) -> None:
+        """The paths (and small text files) clients 25.x see, from the legacy skeleton."""
+        for tpl in by_template.values():
+            tpl.legacy_paths = []
+        with zipfile.ZipFile(self.legacy_skeleton) as archive:
+            for info in archive.infolist():
+                top, _, rel = info.filename.partition('/')
+                if info.is_dir() or top not in by_template or not rel:
+                    continue
+                if not valid_path(top, rel):
+                    continue
+                tpl = by_template[top]
+                tpl.legacy_paths.append(rel)
+                if info.file_size and rel.endswith(('.json', '.tsv')):
+                    text = _decode(archive.read(info))
+                    if text is not None:
+                        tpl.legacy_texts[rel] = text
+        for tpl in by_template.values():
+            tpl.legacy_paths.sort()
 
     def _list_prefix(self, prefix: str) -> dict[str, tuple[int, str]] | None:
         """``{relative path: (size, etag)}`` from the bucket's public ListObjectsV2.
