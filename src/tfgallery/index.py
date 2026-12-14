@@ -15,17 +15,17 @@ from typing import Any
 from . import citations, labels, licenses
 from .entities import (
     ANAT_SUFFIXES,
-    ENTITIES,
-    INT_ENTITIES,
+    CLIENT,
+    LEGACY_CLIENT,
+    Client,
     FileName,
     density_rank,
     parse,
-    query_value,
 )
-from .sources import Source, TemplateFiles
+from .sources import ArchiveRoot, Source, TemplateFiles
 
 LOGGER = logging.getLogger('tfgallery')
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SPECIES_COMMON = {
     'homo sapiens': 'Human',
@@ -50,7 +50,7 @@ SECTION_TITLES = {
 #: Entities never constrained to None in snippets (the template is positional)
 _NEVER_NONE = {'tpl'}
 #: Entities that make a file something other than the plain template image
-_QUALIFIERS = ('desc', 'label', 'atlas', 'roi', 'seg', 'hemi', 'space', 'scale')
+_QUALIFIERS = ('desc', 'label', 'atlas', 'roi', 'seg', 'hemi', 'space', 'scale', 'stat')
 MESH_DEFAULT_SUFFIXES = ('inflated', 'veryinflated', 'midthickness', 'pial', 'white', 'sphere')
 MESH_THUMB_SUFFIXES = ('pial', 'midthickness', 'white', 'inflated', 'veryinflated', 'sphere')
 SIDECAR_META_KEYS = (
@@ -97,11 +97,9 @@ def find_sidecar(f: FileName, candidates: list[FileName], extension: str) -> Fil
     return best
 
 
-def _norm(key: str, value: str) -> str | int:
-    return query_value(key, value)
-
-
-def _matches(other: FileName, query: dict[str, str | None], f: FileName) -> bool:
+def _matches(
+    other: FileName, query: dict[str, str | None], f: FileName, client: Client = CLIENT
+) -> bool:
     if other.suffix != f.suffix or other.extension != f.extension:
         return False
     for key, value in query.items():
@@ -109,31 +107,34 @@ def _matches(other: FileName, query: dict[str, str | None], f: FileName) -> bool
         if value is None:
             if theirs is not None:
                 return False
-        elif theirs is None or _norm(key, theirs) != _norm(key, value):
+        elif theirs is None or client.value(key, theirs) != client.value(key, value):
             return False
     return True
 
 
-def snippet_query(f: FileName, files: list[FileName]) -> dict[str, str | None]:
+def snippet_query(
+    f: FileName, files: list[FileName], client: Client = CLIENT
+) -> dict[str, str | None]:
     """Entities to pass to ``templateflow.api.get`` so that it returns exactly ``f``.
 
     Unspecified entities match anything in the client, so entities that other matching
     files carry (and ``f`` does not) are set to None until the query is unique.
-    Entities the client does not know (e.g. ``inv-``) cannot be queried and are left out.
+    Entities the client does not know (e.g. ``stat-`` for 25.x) cannot be queried and are
+    left out.
     """
     query: dict[str, str | None] = {
-        k: v for k, v in f.entities.items() if k in ENTITIES and k != 'tpl'
+        k: v for k, v in f.entities.items() if k in client.entities and k != 'tpl'
     }
-    order = list(ENTITIES)
+    order = list(client.entities)
     while True:
-        clashes = [o for o in files if o.path != f.path and _matches(o, query, f)]
+        clashes = [o for o in files if o.path != f.path and _matches(o, query, f, client)]
         if not clashes:
             return query
         extra = {
             k
             for o in clashes
             for k in o.entities
-            if k in ENTITIES and k not in query and k not in _NEVER_NONE
+            if k in client.entities and k not in query and k not in _NEVER_NONE
         }
         if not extra:
             return query  # identical names in different folders; cannot disambiguate
@@ -141,41 +142,42 @@ def snippet_query(f: FileName, files: list[FileName]) -> dict[str, str | None]:
         query[key] = None
 
 
-def snippet_is_exact(f: FileName, files: list[FileName], query: dict[str, str | None]) -> bool:
+def snippet_is_exact(
+    f: FileName, files: list[FileName], query: dict[str, str | None], client: Client = CLIENT
+) -> bool:
     """Whether the client returns only ``f`` for ``query``.
 
     False when ``f`` cannot be queried by name, or when another file differs only in
-    entities the client does not know (e.g. SUIT's ``stat-confidence`` variants).
+    entities the client does not know (e.g. ``stat-`` variants for 25.x).
     """
-    if not queryable(f):
+    if not queryable(f, client):
         return False
-    return not any(o.path != f.path and _matches(o, query, f) for o in files)
+    return not any(o.path != f.path and _matches(o, query, f, client) for o in files)
 
 
-def queryable(f: FileName) -> bool:
+def queryable(f: FileName, client: Client = CLIENT) -> bool:
     """Whether the python client can select this file by its entities.
 
     It cannot when the name carries entities missing from the client's configuration
-    (e.g. ``inv-``, ``stat-``) or a non-integer resolution (e.g. ``res-iso4mm``).
+    (e.g. ``inv-`` and ``stat-`` for 25.x) or values it does not read whole (e.g.
+    ``res-iso4mm``, or ``label-CSF+GM`` for 25.x).
     """
-    for key, value in f.entities.items():
-        if key not in ENTITIES:
-            return False
-        if key in INT_ENTITIES and not value.isdigit():
-            return False
-    return True
+    return all(client.reads(key, value) for key, value in f.entities.items())
 
 
-def snippet(template_id: str, f: FileName, query: dict[str, str | None]) -> str:
+def snippet(
+    template_id: str, f: FileName, query: dict[str, str | None], client: Client = CLIENT
+) -> str:
     """``tflow.get(...)`` call for a file."""
     if f.path == 'template_description.json':
         return f'tflow.get_metadata({template_id!r})'
+    order = list(client.entities)
     args = [repr(template_id)]
     extra: dict[str, Any] = {}
-    for key in sorted(query, key=lambda k: list(ENTITIES).index(k) if k in ENTITIES else 99):
-        name = ENTITIES.get(key, key)
+    for key in sorted(query, key=lambda k: order.index(k) if k in order else len(order)):
+        name = client.query(key)
         raw = query[key]
-        value = None if raw is None else query_value(key, raw)
+        value = None if raw is None else client.value(key, raw)
         if keyword.iskeyword(name) or not name.isidentifier():
             extra[name] = value
         else:
@@ -269,49 +271,161 @@ def _zooms_label(zooms: Any) -> str | None:
     return 'x'.join(f'{v:g}' for v in values) + ' mm'
 
 
-def _cohorts(md: dict[str, Any], files: list[FileName] = ()) -> list[dict[str, Any]]:
-    """The template's cohorts: those described in the metadata and those in file names."""
-    cohorts = md.get('cohort')
-    cohorts = cohorts if isinstance(cohorts, dict) else {}
+_NA = ('', 'n/a')
+#: Cohort fields of template_description.json read into their own keys
+_COHORT_FIELDS = ('age', 'units', 'name', 'age_reference', 'samplesize', 'sex', 'res')
+
+
+def _number(value: Any) -> float | None:
+    """A number from metadata or a TSV cell (None for ``n/a`` and other text)."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return value if math.isfinite(value) else None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _text(value: Any) -> str | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return f'{value:g}'
+    if not isinstance(value, str) or value.strip() in _NA:
+        return None
+    return value.strip()
+
+
+def read_tsv(text: str | None) -> list[dict[str, str]]:
+    """Rows of a TSV file with a header, as ``{column: value}``.
+
+    >>> read_tsv('a\\tb\\n1\\tn/a\\n\\n')
+    [{'a': '1', 'b': 'n/a'}]
+    """
+    lines = [line for line in (text or '').splitlines() if line.strip()]
+    if not lines:
+        return []
+    header = lines[0].split('\t')
+    return [dict(zip(header, line.split('\t'), strict=False)) for line in lines[1:]]
+
+
+def _cohorts(
+    md: dict[str, Any], files: list[FileName] = (), table: str | None = None
+) -> list[dict[str, Any]]:
+    """The template's cohorts: ``tpl-X_cohorts.tsv``, else the template description, plus
+    those that only appear in file names."""
     out = []
-    for key, spec in cohorts.items():
-        spec = spec if isinstance(spec, dict) else {}
-        units = spec.get('units')
-        out.append(
-            {
-                'id': str(key),
-                'age': _numbers(spec.get('age'), 2),
-                'units': units if isinstance(units, str) else None,
-                'extra': {k: v for k, v in spec.items() if k not in ('age', 'units')},
-            }
-        )
+    rows = read_tsv(table)
+    if rows:
+        for row in rows:
+            ident = (row.get('cohort_id') or '').removeprefix('cohort-')
+            if not ident:
+                continue
+            lo, hi = _number(row.get('age_min')), _number(row.get('age_max'))
+            size = _number(row.get('sample_size'))
+            out.append(
+                {
+                    'id': ident,
+                    'age': [lo, hi] if lo is not None and hi is not None else None,
+                    'units': _text(row.get('age_units')),
+                    'reference': _text(row.get('age_reference')),
+                    'description': _text(row.get('description')),
+                    'sample_size': int(size) if size is not None and size.is_integer() else None,
+                    'sex': _text(row.get('sex')),
+                    'extra': {},
+                }
+            )
+    else:
+        cohorts = md.get('cohort')
+        cohorts = cohorts if isinstance(cohorts, dict) else {}
+        for key, spec in cohorts.items():
+            spec = spec if isinstance(spec, dict) else {}
+            size = _number(spec.get('samplesize'))
+            out.append(
+                {
+                    'id': str(key),
+                    'age': _numbers(spec.get('age'), 2),
+                    'units': _text(spec.get('units')),
+                    'reference': _text(spec.get('age_reference')),
+                    'description': _text(spec.get('name')),
+                    'sample_size': int(size) if size is not None and size.is_integer() else None,
+                    'sex': _text(spec.get('sex')),
+                    # Resolutions of a cohort (res) are shown with the template's
+                    'extra': {
+                        k: v
+                        for k, v in spec.items()
+                        if k not in _COHORT_FIELDS and isinstance(v, (str, int, float))
+                    },
+                }
+            )
     known = {_int_or(c['id'], c['id']) for c in out}
     for value in sorted({f.value('cohort') for f in files if f.value('cohort')}):
         if _int_or(value, value) not in known:
             known.add(_int_or(value, value))
-            out.append({'id': value, 'age': None, 'units': None, 'extra': {}})
+            out.append(
+                {
+                    'id': value,
+                    'age': None,
+                    'units': None,
+                    'reference': None,
+                    'description': None,
+                    'sample_size': None,
+                    'sex': None,
+                    'extra': {},
+                }
+            )
     for c in out:
+        c['age_text'] = _age_text(c)
         c['label'] = _cohort_label(c)
     return sorted(out, key=lambda c: (_int_or(c['id']), c['id']))
+
+
+def _age_text(cohort: dict[str, Any]) -> str | None:
+    """The ages of a cohort; the age reference is named for ages in weeks.
+
+    >>> _age_text({'age': [36, 36], 'units': 'weeks', 'reference': 'postmenstrual'})
+    '36 weeks postmenstrual'
+    >>> _age_text({'age': [4.5, 8.5], 'units': 'years', 'reference': 'postnatal'})
+    '4.5 to 8.5 years'
+    """
+    age = cohort.get('age')
+    if not age or len(age) != 2:
+        return None
+    lo, hi = age
+    text = f'{lo:g}' if lo == hi else f'{lo:g} to {hi:g}'
+    units = cohort.get('units')
+    if units:
+        text += f' {units}'
+        if units == 'weeks' and cohort.get('reference'):
+            text += f' {cohort["reference"]}'
+    return text
+
+
+def _restates_age(description: str, cohort: dict[str, Any]) -> bool:
+    """Whether a cohort description says no more than its ages (e.g. ``Age 36 weeks``)."""
+    numbers = {float(n) for n in re.findall(r'\d+(?:\.\d+)?', description)}
+    age = {float(a) for a in cohort.get('age') or []}
+    units = (cohort.get('units') or '').lower().rstrip('s')
+    return bool(age) and numbers == age and bool(units) and units in description.lower()
 
 
 def _cohort_label(cohort: dict[str, Any]) -> str:
     """How a cohort is named in the cohort selector.
 
-    >>> _cohort_label({'id': '2', 'age': [2.0, 5.0], 'units': 'months', 'extra': {}})
+    >>> _cohort_label({'id': '2', 'age': [2.0, 5.0], 'units': 'months',
+    ...                'description': 'Ages 2-5 months'})
     'cohort-2 · 2 to 5 months'
     >>> _cohort_label({'id': '1', 'age': [11.86, 14.43], 'units': 'weeks',
-    ...                'extra': {'name': '3 months'}})
-    'cohort-1 · 3 months (11.86 to 14.43 weeks)'
-    >>> _cohort_label({'id': '36', 'age': None, 'units': 'months', 'extra': {}})
+    ...                'reference': 'postnatal', 'description': '3 months'})
+    'cohort-1 · 3 months (11.86 to 14.43 weeks postnatal)'
+    >>> _cohort_label({'id': '36', 'age': None, 'units': 'months'})
     'cohort-36'
     """
-    age = cohort.get('age')
-    age_text = None
-    if age and len(age) == 2:
-        age_text = f'{age[0]:g} to {age[1]:g} {cohort.get("units") or ""}'.rstrip()
-    name = cohort.get('extra', {}).get('name')
-    name = name.strip() if isinstance(name, str) and name.strip() else None
+    age_text = _age_text(cohort)
+    name = cohort.get('description')
+    if name and age_text and _restates_age(name, cohort):
+        name = None
     detail = f'{name} ({age_text})' if name and age_text else (name or age_text)
     return f'cohort-{cohort["id"]}' + (f' · {detail}' if detail else '')
 
@@ -542,17 +656,155 @@ def _description(tpl: TemplateFiles) -> dict[str, Any]:
     return md if isinstance(md, dict) else {}
 
 
+def _archive_version(md: dict[str, Any]) -> str:
+    """``2.0`` for templates of TemplateFlow 2.0 (and later), else ``1.x``.
+
+    >>> _archive_version({'TemplateFlowVersion': '2.0.0'}), _archive_version({})
+    ('2.0', '1.x')
+    """
+    version = md.get('TemplateFlowVersion')
+    major = str(version).split('.', 1)[0] if version else ''
+    return '2.0' if major.isdigit() and int(major) >= 2 else '1.x'
+
+
+def _json_list(value: str | None) -> list[str] | str | None:
+    """A cell of ``tpl-X_atlases.tsv`` that holds a JSON list (authors, references)."""
+    text = _text(value)
+    if text is None:
+        return None
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return text
+    return [str(v) for v in data if v] if isinstance(data, list) else text
+
+
+def _atlas_table(tpl: TemplateFiles) -> dict[str, dict[str, Any]]:
+    """Rows of ``tpl-X_atlases.tsv`` (TemplateFlow 2.0), by atlas label."""
+    rows = {}
+    for row in read_tsv(tpl.texts.get(f'tpl-{tpl.id}_atlases.tsv')):
+        label = (row.get('atlas_id') or '').removeprefix('atlas-')
+        if label:
+            rows[label] = row
+    return rows
+
+
+def _atlas_record(
+    tpl: TemplateFiles,
+    label: str,
+    table: dict[str, dict[str, Any]],
+    root: ArchiveRoot | None,
+    sidecar: str | None,
+) -> dict[str, Any]:
+    """What the profile says about one atlas.
+
+    Templates of TemplateFlow 2.0 describe their atlases in ``atlas-<label>_description.json``
+    (generated from a row of ``tpl-X_atlases.tsv``, which also points to the atlas's page);
+    those of TemplateFlow 1.x in the JSON sidecar of the atlas's files.
+    """
+    row = table.get(label) or {}
+    meta = _sidecar_meta(tpl.texts.get(f'atlas-{label}_description.json'))
+    if meta is None and row:
+        meta = {
+            key: value
+            for key, value in (
+                ('Name', _text(row.get('name'))),
+                ('Description', _text(row.get('description'))),
+                ('Authors', _json_list(row.get('authors'))),
+                ('Curators', _json_list(row.get('curators'))),
+                ('License', _text(row.get('license'))),
+                ('ReferencesAndLinks', _json_list(row.get('references_and_links'))),
+            )
+            if value
+        } or None
+    if meta is None and sidecar:
+        meta = _sidecar_meta(tpl.texts.get(sidecar))
+    record = None
+    if meta and meta.get('License'):
+        found, _ = licenses.from_string(meta['License'])
+        if found is not None:
+            record = {
+                **{k: found.get(k) for k in _LICENSE_KEYS},
+                'texts': license_texts(found.get('ids') or [], tpl, root),
+            }
+    readme = _text(row.get('readme'))
+    return {
+        'family': label,
+        'files': [],
+        'meta': meta,
+        'license': record,
+        'readme': readme if readme and readme in tpl.paths else None,
+        'derived_from': _text(row.get('derived_from_atlas')),
+    }
+
+
+_LICENSE_KEYS = ('id', 'label', 'family', 'url', 'summary', *licenses.PERMISSIONS)
+
+
+def license_texts(
+    ids: list[str], tpl: TemplateFiles, root: ArchiveRoot | None
+) -> list[dict[str, str]]:
+    """Where the texts of the licenses ``ids`` are: ``docs/licenses/<id>.txt`` of the
+    template, else of the Archive (``scope``: ``template`` or ``archive``)."""
+    found = []
+    for license_id in ids:
+        path = f'docs/licenses/{license_id}.txt'
+        if path in tpl.paths:
+            found.append({'id': license_id, 'scope': 'template', 'path': path})
+        elif root and path in root.docs:
+            found.append({'id': license_id, 'scope': 'archive', 'path': path})
+    return found
+
+
+def _participants(tpl: TemplateFiles) -> int | None:
+    """How many participants ``tpl-X_participants.tsv`` lists."""
+    rows = read_tsv(tpl.texts.get(f'tpl-{tpl.id}_participants.tsv'))
+    return len(rows) or None
+
+
+def _legacy_fields(
+    f: FileName,
+    tpl: TemplateFiles,
+    template_id: str,
+    legacy: dict[str, FileName],
+    legacy_bids: list[FileName],
+) -> dict[str, Any]:
+    """How clients 25.x reach a file: its name in the legacy skeleton and a snippet."""
+    formerly = tpl.formerly.get(f.path, [])
+    name = f.path if f.path in legacy else next((o for o in formerly if o in legacy), None)
+    if name is None:
+        return {'needs_26': True}
+    fields: dict[str, Any] = {}
+    if name != f.path:
+        fields['legacy_name'] = name
+    old = legacy[name]
+    if name == 'template_description.json':
+        fields['legacy_snippet'] = snippet(template_id, old, {}, LEGACY_CLIENT)
+    elif old.is_bids:
+        query = snippet_query(old, legacy_bids, LEGACY_CLIENT)
+        fields['legacy_snippet'] = snippet(template_id, old, query, LEGACY_CLIENT)
+        if not snippet_is_exact(old, legacy_bids, query, LEGACY_CLIENT):
+            fields['legacy_snippet_exact'] = False
+    return fields
+
+
 def build_template(
     tpl: TemplateFiles,
     cache: citations.CitationCache,
     out_dir: Path,
     offline: bool = False,
     snippets: bool = True,
+    root: ArchiveRoot | None = None,
 ) -> dict[str, Any]:
     """One template's record. ``snippets``: add ``templateflow.api.get`` calls (only for
-    templates in the Archive, which the client can download)."""
+    templates in the Archive, which the client can download), for clients 26.0 and, when
+    the legacy skeleton is known, 25.x."""
     md = _description(tpl)
     parsed = [parse(p) for p in tpl.paths]
+    legacy: dict[str, FileName] = {}
+    if snippets and tpl.legacy_paths is not None:
+        legacy = {p: parse(p) for p in tpl.legacy_paths}
+    legacy_bids = [f for f in legacy.values() if f.is_bids]
     downloadable = [f for f in parsed if tpl.available is None or f.path in tpl.available]
     bids = [f for f in parsed if f.is_bids]
     tables = [f for f in bids if f.extension in ('.tsv', '.json')]
@@ -575,6 +827,8 @@ def build_template(
         }
         if tpl.available is not None and f.path not in tpl.available:
             row['missing'] = True
+        if tpl.formerly.get(f.path):
+            row['formerly'] = tpl.formerly[f.path]
         if snippets and f.is_bids:
             query = snippet_query(f, bids)
             row['snippet'] = snippet(tpl.id, f, query)
@@ -582,6 +836,8 @@ def build_template(
                 row['snippet_exact'] = False
         elif snippets and f.path == 'template_description.json':
             row['snippet'] = snippet(tpl.id, f, {})
+        if legacy:
+            row.update(_legacy_fields(f, tpl, tpl.id, legacy, legacy_bids))
         if f.kind in ('volume', 'mesh', 'meshdata', 'xfm'):
             tsv = find_sidecar(f, tables, '.tsv')
             sidecar = find_sidecar(f, tables, '.json')
@@ -604,17 +860,27 @@ def build_template(
     rows = [r for r in rows if r['path'] not in attached]
 
     families: dict[str, dict[str, Any]] = {}
+    table = _atlas_table(tpl)
     for r in rows:
         if r['section'] == 'atlases' and r['family']:
-            fam = families.setdefault(
-                r['family'], {'family': r['family'], 'files': [], 'meta': None}
-            )
-            fam['files'].append(r['path'])
-            if fam['meta'] is None and r.get('json'):
-                fam['meta'] = _sidecar_meta(tpl.texts.get(r['json']))
+            if r['family'] not in families:
+                # 1.x: the sidecar of the family's first file that has one
+                sidecar = next(
+                    (
+                        o['json']
+                        for o in rows
+                        if o['family'] == r['family'] and o.get('json') and o['kind'] != 'json'
+                    ),
+                    None,
+                )
+                families[r['family']] = _atlas_record(tpl, r['family'], table, root, sidecar)
+            families[r['family']]['files'].append(r['path'])
+    for label in table:
+        if label not in families:
+            LOGGER.warning('%s: atlas-%s is described but has no files', tpl.id, label)
 
     view = default_view(downloadable, md, tpl.sizes)
-    cohorts = _cohorts(md, parsed)
+    cohorts = _cohorts(md, parsed, tpl.texts.get(f'tpl-{tpl.id}_cohorts.tsv'))
     resolutions = _resolutions(md, parsed)
     volumes = [f for f in parsed if f.kind == 'volume']
     modalities = [s for s in ANAT_SUFFIXES if any(f.suffix == s for f in volumes)]
@@ -625,17 +891,19 @@ def build_template(
     refs = citations.resolve_references(
         _as_list(md.get('ReferencesAndLinks')), cache, offline=offline
     )
-    license_record = licenses.resolve(tpl.id, md.get('License'))
+    license_record = licenses.resolve(tpl.id, md.get('License'), tpl.texts.get('LICENSE'))
     license_record['text'] = tpl.texts.get('LICENSE')
     for row in rows:
         if row['kind'] not in ('volume', 'mesh', 'meshdata'):
             continue
         sidecar = _sidecar_meta(tpl.texts.get(row['json'])) if row.get('json') else None
+        family = families.get(row['family']) if row['section'] == 'atlases' else None
         found = licenses.asset(
             license_record,
             row['entities'],
             (sidecar or {}).get('License'),
             is_atlas=row['section'] == 'atlases',
+            atlas_license=(family or {}).get('license'),
         )
         if found:
             row['asset_license'] = found
@@ -662,11 +930,13 @@ def build_template(
         'version': md.get('Version'),
         'bids_version': md.get('BIDSVersion'),
         'templateflow_version': md.get('TemplateFlowVersion'),
+        'archive_version': _archive_version(md),
         'license': license_record,
         'asset_licenses': list(asset_licenses.values()),
         'references': refs,
         'cohorts': cohorts,
         'age': _age_summary(cohorts),
+        'participants': _participants(tpl),
         'resolutions': resolutions,
         'modalities': modalities,
         'kind': kind,
@@ -674,6 +944,9 @@ def build_template(
         'updated': tpl.updated,
         'origin': tpl.origin,
         'changes': tpl.texts.get('CHANGES'),
+        'readme': tpl.texts.get('README.md'),
+        # Pages of the atlases and texts of the licenses (docs/atlases, docs/licenses)
+        'docs': {p: t for p, t in sorted(tpl.texts.items()) if p.startswith('docs/')},
         'data_base_url': tpl.data_base_url,
         'default': view,
         'thumbnail_source': thumbnail_source(downloadable, view, md, tpl.sizes),
@@ -681,7 +954,7 @@ def build_template(
         'thumbnail_etag': None,
         'atlases': sorted(families.values(), key=lambda a: a['family'].lower()),
         'n_files': len(tpl.paths),
-        'total_size': sum(s for s in tpl.sizes.values()) or None,
+        'total_size': sum(tpl.sizes.get(p, 0) for p in tpl.paths) or None,
         'files': rows,
     }
 
@@ -741,6 +1014,7 @@ def review_record(raw: Any) -> dict[str, Any] | None:
     commit = raw.get('commit')
     problems = raw.get('problems')
     return {
+        'validation': _validation_record(raw.get('validation')),
         'pr': pr if isinstance(pr, int) and pr > 0 else None,
         'pr_url': url(raw.get('pr_url')),
         'title': text(raw.get('title'), 300),
@@ -751,6 +1025,30 @@ def review_record(raw: Any) -> dict[str, Any] | None:
             str(k): text(v, 300)
             for k, v in (problems.items() if isinstance(problems, dict) else [])
             if isinstance(v, str)
+        },
+    }
+
+
+def _validation_record(raw: Any) -> dict[str, Any] | None:
+    """The summary of ``tfmgr validate`` that intake-previews computes for a submission.
+
+    >>> _validation_record({'ruleset': '26.0.0rc15', 'mode': 'strict',
+    ...                     'summary': {'error': 2, 'warning': True, 'info': -1}})
+    {'ruleset': '26.0.0rc15', 'mode': 'strict', 'summary': {'error': 2}}
+    """
+    if not isinstance(raw, dict):
+        return None
+    summary = raw.get('summary') if isinstance(raw.get('summary'), dict) else {}
+    ruleset = raw.get('ruleset')
+    return {
+        'ruleset': ruleset[:40] if isinstance(ruleset, str) else None,
+        'mode': raw.get('mode') if raw.get('mode') in ('strict', 'legacy', 'auto') else None,
+        'summary': {
+            k: summary[k]
+            for k in ('error', 'warning', 'info')
+            if isinstance(summary.get(k), int)
+            and not isinstance(summary.get(k), bool)
+            and summary[k] >= 0
         },
     }
 
@@ -784,7 +1082,12 @@ def build_index(
         LOGGER.info('Indexing %s (%d files)', tpl.id, len(tpl.paths))
         try:
             record = build_template(
-                tpl, cache, out_dir, offline=True, snippets=source.kind != 'dataset'
+                tpl,
+                cache,
+                out_dir,
+                offline=True,
+                snippets=source.kind != 'dataset',
+                root=source.archive_root,
             )
         except Exception:  # one broken template must not take the whole site down
             LOGGER.exception('%s: skipped, its metadata could not be indexed', tpl.id)
@@ -807,6 +1110,12 @@ def build_index(
         'generated': datetime.now(timezone.utc).isoformat(timespec='seconds'),
         'source': source.info(),
         'templateflow_citation': tf_ref,
+        # Documents at the root of the Archive (shared atlas pages, license texts)
+        'archive': (
+            {'docs': source.archive_root.docs, 'description': source.archive_root.description}
+            if source.archive_root
+            else None
+        ),
         'templates': records,
     }
     (out_dir / 'templates.json').write_text(json.dumps(index, indent=1) + '\n')

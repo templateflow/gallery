@@ -21,6 +21,8 @@ def _index(opts: argparse.Namespace) -> int:
             data_base_url=opts.data_base_url,
             archive_state=opts.archive_state,
             list_s3=not opts.no_s3,
+            legacy_skeleton=opts.legacy_skeleton,
+            archive_root=opts.archive_root,
         )
     else:
         updated = json.loads(Path(opts.updated).read_text()) if opts.updated else None
@@ -76,6 +78,17 @@ def main(argv: list[str] | None = None) -> int:
         '--archive-state', type=Path, help="archive-state.json pushed by the superdataset's CI"
     )
     index.add_argument(
+        '--legacy-skeleton',
+        type=Path,
+        help='(--skeleton) the legacy skeleton zip: names and snippets for clients 25.x',
+    )
+    index.add_argument(
+        '--archive-root',
+        type=Path,
+        help='(--skeleton) a checkout of the superdataset (templateflow/templateflow): '
+        'shared atlas pages, license texts and dataset_description.json',
+    )
+    index.add_argument(
         '--updated',
         type=Path,
         help='(--dataset) JSON {tpl-X: {commit, date}} overriding git dates',
@@ -88,7 +101,7 @@ def main(argv: list[str] | None = None) -> int:
     index.add_argument(
         '--review',
         type=Path,
-        help='JSON {tpl-X: {pr, pr_url, title, author, repo, commit, problems}} '
+        help='JSON {tpl-X: {pr, pr_url, title, author, repo, commit, problems, validation}} '
         'for templates under review',
     )
     index.add_argument('--no-s3', action='store_true', help='do not list S3 for file sizes')

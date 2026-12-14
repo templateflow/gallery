@@ -185,6 +185,11 @@ class GalleryPlugin(BasePlugin[GalleryConfig]):
             'missing',
             'missing_reason',
             'asset_license',
+            'formerly',
+            'legacy_name',
+            'legacy_snippet',
+            'legacy_snippet_exact',
+            'needs_26',
         )
         lic = record['license']
         return {
@@ -286,6 +291,7 @@ class GalleryPlugin(BasePlugin[GalleryConfig]):
                     'attribution',
                     'share-alike',
                     'noncommercial',
+                    'restricted',
                     'unreviewed',
                 )
                 if any(t['license']['family'] == f for t in templates)

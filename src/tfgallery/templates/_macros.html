@@ -2,11 +2,16 @@
 <span class="tfg-lic tfg-lic--{{ lic.family }}" title="{{ lic.raw or lic.label }}">{{ lic.label }}</span>
 {%- endmacro %}
 
+{# A permission the license does not state (null) reads "?", as in profile.js #}
+{% macro permission(value, text) %}
+<li class="{{ 'is-yes' if value is true else ('is-no' if value is false else 'is-unknown') }}">{{ '✓' if value is true else ('✗' if value is false else '?') }} {{ text }}</li>
+{%- endmacro %}
+
 {% macro permissions(lic) %}
 {% if lic.family != 'unreviewed' %}
 <ul class="tfg-perms" aria-label="What the license allows">
-  <li class="{{ 'is-yes' if lic.derivatives else 'is-no' }}">{{ '✓' if lic.derivatives else '✗' }} Modify &amp; share</li>
-  <li class="{{ 'is-yes' if lic.commercial else 'is-no' }}">{{ '✓' if lic.commercial else '✗' }} Commercial use</li>
+  {{ permission(lic.derivatives, 'Modify & share') }}
+  {{ permission(lic.commercial, 'Commercial use') }}
   {% if lic.attribution %}<li class="is-req">Attribution required</li>{% endif %}
   {% if lic.share_alike %}<li class="is-req">Share-alike</li>{% endif %}
 </ul>
