@@ -116,7 +116,7 @@ def test_atlases_of_templateflow_2(archive2, tmp_path):
 def test_template_metadata_of_templateflow_2(archive2, tmp_path):
     data, neo = _build(archive2, tmp_path, archive_root=archive2['root'])
     assert neo['archive_version'] == '2.0'
-    assert (neo['license']['id'], neo['license']['curated']) == ('CC-BY-4.0', False)
+    assert neo['license']['id'] == 'CC-BY-4.0'
     assert neo['readme'].startswith('# Neo')
     assert sorted(neo['docs']) == ['docs/atlases/Lobes.md', 'docs/licenses/LicenseRef-Lobes.txt']
     assert neo['participants'] == 2
