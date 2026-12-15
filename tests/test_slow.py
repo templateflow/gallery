@@ -19,7 +19,7 @@ SKELETONS = (
 )
 #: Client release checked for each tab of the snippets, and the skeleton it reads
 CLIENTS = {
-    '26.0': ('26.0.0rc2', 'templateflow-skel-v2.zip'),
+    '26.0': ('26.0.0rc4', 'templateflow-skel-v2.zip'),
     '25.x': ('25.1.2', 'templateflow-skel.zip'),
 }
 HELPER = Path(__file__).parent / 'client_queries.py'
