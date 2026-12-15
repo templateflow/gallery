@@ -10,11 +10,6 @@
 #   commercial / attribution / share_alike / derivatives: what the license allows/requires
 #     (null: the license does not say)
 #   summary: one sentence shown with custom licenses
-# ``templates``: curated licenses, only for templates whose metadata do not give one (an SPDX
-#   ``License``, or an SPDX-License-Identifier line in LICENSE); the metadata always win.
-#   ``also`` lists further licenses covering a subset of the files.
-#   ``note`` is shown on the profile page.
-#   ``match`` (entities) selects the files an ``also`` license covers.
 # ``aliases``: normalized ``License`` strings mapped to definitions, for metadata that do not
 #   give an SPDX expression (TemplateFlow 1.x, templates under review). Only unambiguous,
 #   versioned strings belong here.
@@ -150,15 +145,6 @@ definitions:
     attribution: true
     share_alike: null
     derivatives: false
-
-templates:
-  # TemplateFlow 1.x: its LICENSE has no SPDX line (the SPM12 images await the FIL's answer)
-  MNI152Lin:
-    license: LicenseRef-HPND-MNI
-    also:
-      - license: GPL-2.0-or-later
-        scope: Files with the desc-SPM12 entity (curated from SPM12)
-        match: {desc: SPM12}
 
 aliases:
   cc0: CC0-1.0

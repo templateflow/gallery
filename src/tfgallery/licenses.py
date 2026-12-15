@@ -1,10 +1,10 @@
-"""Template and file licenses: the data first, the curated map in ``data/licenses.yml`` after.
+"""Template and file licenses, as their metadata state them.
 
 Templates of TemplateFlow 2.0 give an SPDX license expression in ``License`` (template
 description, atlas descriptions, sidecars) and on the first line of their LICENSE file
 (``SPDX-License-Identifier: <expression>``). ``data/licenses.yml`` describes each license id
-(label, family, what it allows) and holds the curated licenses of the templates whose
-metadata do not say (TemplateFlow 1.x).
+(label, family, what it allows) and maps known spellings of a license to its id, for the
+TemplateFlow 1.x metadata of templates under review.
 """
 
 from __future__ import annotations
@@ -293,12 +293,12 @@ def from_string(raw: Any) -> tuple[dict[str, Any] | None, str]:
     return None, ''
 
 
-def resolve(template_id: str, raw: Any, license_text: str | None = None) -> dict[str, Any]:
+def resolve(raw: Any, license_text: str | None = None) -> dict[str, Any]:
     """The license record shown for a template.
 
     In order: the ``License`` field, when it is an SPDX expression; the first line of the
-    LICENSE file (``SPDX-License-Identifier:``); the curated entry of the template; a known
-    spelling of a license in ``License``. Anything else is reported as unreviewed.
+    LICENSE file (``SPDX-License-Identifier:``); a known spelling of a license in
+    ``License``. Anything else is reported as unreviewed.
     """
     raw_text = _raw_text(raw)
     record, how = from_string(raw_text)
@@ -306,33 +306,14 @@ def resolve(template_id: str, raw: Any, license_text: str | None = None) -> dict
         header = spdx_header(license_text)
         from_header = from_expression(header) if header else None
         if from_header is not None:
-            record, how = from_header, 'spdx'
-    entry = _load()['templates'].get(template_id)
-    if how != 'spdx' and entry is not None:
-        spdx = entry.get('license')
-        record = {**definition(spdx), 'ids': [spdx], 'operator': ''} if spdx else _unreviewed()
-        record['curated'] = True
-        if entry.get('note'):
-            record['note'] = entry['note'].strip()
-        record['also'] = [
-            {
-                **definition(extra['license']),
-                'scope': extra.get('scope'),
-                'match': extra.get('match'),
-            }
-            for extra in entry.get('also', [])
-        ]
-    else:
-        record = record or _unreviewed()
-        record['curated'] = False
-        record['also'] = []
+            record = from_header
+    record = record or _unreviewed()
     record['raw'] = raw_text
     return record
 
 
 def asset(
     template: dict[str, Any],
-    entities: dict[str, str],
     sidecar_license: Any = None,
     is_atlas: bool = False,
     atlas_license: dict[str, Any] | None = None,
@@ -340,9 +321,8 @@ def asset(
     """The license of one file, when it may differ from the template's.
 
     Sources, in order: the file's JSON sidecar (``License``), the license of its atlas
-    (``atlas-<label>_description.json`` or ``tpl-X_atlases.tsv``), a curated ``also``
-    entry whose ``match`` selects the file. Atlases without any are ``unrecorded``; other
-    files are covered by the template's license (None).
+    (``atlas-<label>_description.json`` or ``tpl-X_atlases.tsv``). Atlases without either
+    are ``unrecorded``; other files are covered by the template's license (None).
     """
     raw = _raw_text(sidecar_license)
     record: dict[str, Any] | None = None
@@ -357,17 +337,10 @@ def asset(
     elif atlas_license and atlas_license.get('id'):
         record = atlas_license
         source = 'atlas'
-    else:
-        for extra in template.get('also', []):
-            match = extra.get('match') or {}
-            if match and all(entities.get(k) == v for k, v in match.items()):
-                record = {k: v for k, v in extra.items() if k != 'match'}
-                source = 'curated'
-                break
     if record is None:
         return {'status': 'unrecorded'} if is_atlas else None
     same = record.get('id') is not None and record.get('id') == template.get('id')
-    keep = ('id', 'label', 'family', 'url', 'scope', *PERMISSIONS)
+    keep = ('id', 'label', 'family', 'url', *PERMISSIONS)
     return {
         'status': 'same' if same else 'different',
         'source': source,

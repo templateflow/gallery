@@ -6,50 +6,39 @@ from tfgallery import licenses
 from tfgallery.citations import CitationCache, extract_doi, format_citation, resolve_references
 
 
-def test_curated_template():
-    record = licenses.resolve('MNI152Lin', 'See LICENSE file', 'Base License\n...')
-    assert record['id'] == 'LicenseRef-HPND-MNI'
-    assert record['commercial'] is True
-    assert record['curated'] is True
-    assert record['also'][0]['id'] == 'GPL-2.0-or-later'
-
-
-def test_metadata_win_over_the_curated_map():
-    # An SPDX License field, or the SPDX line of LICENSE, comes before the curated entry
-    assert licenses.resolve('MNI152Lin', 'LicenseRef-HPND-MNI')['curated'] is False
+def test_license_from_the_metadata():
+    # An SPDX License field, or the SPDX line of LICENSE
+    record = licenses.resolve('LicenseRef-HPND-MNI')
+    assert (record['id'], record['commercial']) == ('LicenseRef-HPND-MNI', True)
     header = 'SPDX-License-Identifier: LicenseRef-HPND-MNI\n\nCopyright ...'
-    record = licenses.resolve('MNI152Lin', 'See LICENSE file', header)
-    assert (record['id'], record['curated'], record['also']) == (
-        'LicenseRef-HPND-MNI',
-        False,
-        [],
-    )
-    # Templates without a curated entry and without SPDX data are unclear
-    unclear = licenses.resolve('MNI152NLin6Asym', 'See LICENSE file', 'FSL licence text')
+    assert licenses.resolve('See LICENSE file', header)['id'] == 'LicenseRef-HPND-MNI'
+    # Without SPDX data (TemplateFlow 1.x), the license is unclear
+    unclear = licenses.resolve('See LICENSE file', 'FSL licence text')
     assert (unclear['id'], unclear['family']) == (None, 'unreviewed')
+    assert not {'curated', 'also', 'note'} & set(unclear)
 
 
 def test_spdx_expressions():
-    fsl = licenses.resolve('X', 'LicenseRef-FMRIB-FSL')
+    fsl = licenses.resolve('LicenseRef-FMRIB-FSL')
     assert (fsl['label'], fsl['family'], fsl['commercial']) == (
         'FSL licence',
         'noncommercial',
         False,
     )
-    both = licenses.resolve('X', 'CC0-1.0 AND LicenseRef-D99')
+    both = licenses.resolve('CC0-1.0 AND LicenseRef-D99')
     assert (both['id'], both['family'], both['derivatives']) == (
         'CC0-1.0 AND LicenseRef-D99',
         'restricted',
         False,
     )
-    either = licenses.resolve('X', 'MIT OR GPL-2.0-or-later')
+    either = licenses.resolve('MIT OR GPL-2.0-or-later')
     assert (either['family'], either['share_alike'], either['commercial']) == (
         'permissive',
         False,
         True,
     )
     # Unknown custom ids are shown as given, never dropped
-    unknown = licenses.resolve('X', 'LicenseRef-Somewhere')
+    unknown = licenses.resolve('LicenseRef-Somewhere')
     assert (unknown['id'], unknown['label'], unknown['family']) == (
         'LicenseRef-Somewhere',
         'LicenseRef-Somewhere',
@@ -61,7 +50,7 @@ def test_spdx_expressions():
 
 def test_mixed_expressions_keep_their_grouping():
     # OR offers a choice: MIT alone allows commercial use
-    choice = licenses.resolve('X', 'MIT OR (CC-BY-NC-4.0 AND LicenseRef-D99)')
+    choice = licenses.resolve('MIT OR (CC-BY-NC-4.0 AND LicenseRef-D99)')
     assert (choice['label'], choice['family'], choice['commercial']) == (
         'MIT OR (CC BY-NC 4.0 AND D99 terms)',
         'permissive',
@@ -73,7 +62,7 @@ def test_mixed_expressions_keep_their_grouping():
         'MIT OR (CC-BY-NC-4.0 AND LicenseRef-D99)'
     )
     # Every option of the AND applies
-    both = licenses.resolve('X', '(MIT OR CC0-1.0) AND CC-BY-NC-4.0')
+    both = licenses.resolve('(MIT OR CC0-1.0) AND CC-BY-NC-4.0')
     assert (both['label'], both['family'], both['commercial']) == (
         '(MIT OR CC0 1.0) AND CC BY-NC 4.0',
         'noncommercial',
@@ -84,28 +73,23 @@ def test_mixed_expressions_keep_their_grouping():
 
 
 def test_unknown_template_uses_aliases():
-    assert licenses.resolve('NewTemplate', 'CC-BY 4.0')['id'] == 'CC-BY-4.0'
-    assert licenses.resolve('NewTemplate', 'CC-by-nc-sa-4.0 International')['family'] == (
-        'noncommercial'
-    )
-    unclear = licenses.resolve('NewTemplate', 'CC-BY')  # unversioned: not guessed
+    assert licenses.resolve('CC-BY 4.0')['id'] == 'CC-BY-4.0'
+    assert licenses.resolve('CC-by-nc-sa-4.0 International')['family'] == ('noncommercial')
+    unclear = licenses.resolve('CC-BY')  # unversioned: not guessed
     assert unclear['family'] == 'unreviewed'
     assert unclear['raw'] == 'CC-BY'
-    assert licenses.resolve('NewTemplate', ['CC0', 'MIT'])['raw'] == 'CC0; MIT'
+    assert licenses.resolve(['CC0', 'MIT'])['raw'] == 'CC0; MIT'
 
 
-def test_every_template_entry_is_defined():
+def test_every_alias_is_defined():
     data = licenses._load()
-    for name, entry in data['templates'].items():
-        if entry.get('license'):
-            assert entry['license'] in data['definitions'], name
+    # Licenses come from the metadata only: no curated licenses of templates
+    assert sorted(data) == ['aliases', 'definitions']
     for spdx in data['aliases'].values():
         assert spdx in data['definitions']
     for spdx, definition in data['definitions'].items():
         assert definition['family'] in licenses.FAMILIES, spdx
         assert licenses.parse_expression(spdx) == ([spdx], ''), spdx
-    # Only templates whose metadata cannot say (TemplateFlow 1.x) are curated
-    assert list(data['templates']) == ['MNI152Lin']
 
 
 def test_extract_doi():
@@ -152,40 +136,36 @@ def test_resolve_from_cache(tmp_path):
 
 
 def test_asset_licenses():
-    template = licenses.resolve('MNI152NLin2009cAsym', 'LicenseRef-HPND-MNI')
+    template = licenses.resolve('LicenseRef-HPND-MNI')
     # Sidecar License fields
-    assert licenses.asset(template, {}, 'See LICENSE file', is_atlas=True) is None
-    mial = licenses.asset(template, {'atlas': 'MIAL67ThalamicNuclei'}, 'CC-BY-4', is_atlas=True)
+    assert licenses.asset(template, 'See LICENSE file', is_atlas=True) is None
+    mial = licenses.asset(template, 'CC-BY-4', is_atlas=True)
     assert (mial['status'], mial['id'], mial['source']) == ('different', 'CC-BY-4.0', 'metadata')
-    own = licenses.asset(template, {}, 'Property of the Brainnetome Center', is_atlas=True)
+    own = licenses.asset(template, 'Property of the Brainnetome Center', is_atlas=True)
     assert (own['status'], own['label'], own['family']) == ('different', 'Own terms', 'unreviewed')
     assert own['raw'].startswith('Property')
     # No information: atlases are unrecorded, other files follow the template
-    assert licenses.asset(template, {'atlas': 'Schaefer2018'}, None, is_atlas=True) == {
-        'status': 'unrecorded'
-    }
-    assert licenses.asset(template, {'res': '01'}, None) is None
-    # Curated subsets
-    mni152lin = licenses.resolve('MNI152Lin', 'See LICENSE file')
-    spm = licenses.asset(mni152lin, {'res': '02', 'desc': 'SPM12'})
+    assert licenses.asset(template, None, is_atlas=True) == {'status': 'unrecorded'}
+    assert licenses.asset(template, None) is None
+    # A subset of files with its own license (MNI152Lin's SPM12 images)
+    spm = licenses.asset(template, 'GPL-2.0-or-later')
     assert (spm['status'], spm['id'], spm['source']) == (
         'different',
         'GPL-2.0-or-later',
-        'curated',
+        'metadata',
     )
-    assert licenses.asset(mni152lin, {'res': '02', 'desc': 'brain'}) is None
     # The license of the atlas (TemplateFlow 2.0), after the file's own sidecar
     atlas = licenses.from_expression('CC-BY-SA-4.0')
-    found = licenses.asset(template, {'atlas': 'HOCPA'}, None, is_atlas=True, atlas_license=atlas)
+    found = licenses.asset(template, None, is_atlas=True, atlas_license=atlas)
     assert (found['status'], found['id'], found['source']) == (
         'different',
         'CC-BY-SA-4.0',
         'atlas',
     )
-    found = licenses.asset(template, {}, 'CC-BY-4.0', is_atlas=True, atlas_license=atlas)
+    found = licenses.asset(template, 'CC-BY-4.0', is_atlas=True, atlas_license=atlas)
     assert (found['id'], found['source']) == ('CC-BY-4.0', 'metadata')
     # Same license as the template
-    assert licenses.asset(template, {}, 'MNI license', is_atlas=True)['status'] == 'different'
-    assert licenses.asset(template, {}, 'LicenseRef-HPND-MNI')['status'] == 'same'
-    cc = licenses.resolve('NKI', 'CC BY 4.0')
-    assert licenses.asset(cc, {}, 'CC-BY-4.0', is_atlas=True)['status'] == 'same'
+    assert licenses.asset(template, 'MNI license', is_atlas=True)['status'] == 'different'
+    assert licenses.asset(template, 'LicenseRef-HPND-MNI')['status'] == 'same'
+    cc = licenses.resolve('CC BY 4.0')
+    assert licenses.asset(cc, 'CC-BY-4.0', is_atlas=True)['status'] == 'same'

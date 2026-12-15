@@ -189,9 +189,7 @@ class FileName:
         if self.extension in MESH_EXTENSIONS:
             return 'mesh'
         if self.extension in MESH_DATA_EXTENSIONS:
-            # Surface data need a suffix (e.g. _dseg.label.gii). NMT31Sym ships region
-            # surfaces (pointset + triangles) named *_desc-k3.label.gii, without one.
-            return 'meshdata' if self.suffix else 'mesh'
+            return 'meshdata'
         if self.extension == '.tsv':
             return 'table'
         if self.extension == '.json':

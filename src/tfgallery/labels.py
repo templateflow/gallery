@@ -90,7 +90,7 @@ def parse_table(text: str) -> list[dict[str, Any]] | None:
 
     header = rows[0]
     if _int(header[0]) is not None:
-        # No header row: positional ``index name`` (e.g. NMT31Sym's D99 table)
+        # No header row: positional ``index name`` (TemplateFlow 1.x tables)
         header, body = ['index', 'name'], rows
     else:
         body = rows[1:]

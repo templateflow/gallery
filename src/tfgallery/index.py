@@ -708,7 +708,8 @@ def _atlas_record(
 
     Templates of TemplateFlow 2.0 describe their atlases in ``atlas-<label>_description.json``
     (generated from a row of ``tpl-X_atlases.tsv``, which also points to the atlas's page);
-    those of TemplateFlow 1.x in the JSON sidecar of the atlas's files.
+    those of TemplateFlow 1.x (templates under review) in the JSON sidecar of the atlas's
+    files.
     """
     row = table.get(label) or {}
     meta = _sidecar_meta(tpl.texts.get(f'atlas-{label}_description.json'))
@@ -881,7 +882,8 @@ def build_template(
     for r in rows:
         if r['section'] == 'atlases' and r['family']:
             if r['family'] not in families:
-                # 1.x: the sidecar of the family's first file that has one
+                # 1.x (templates under review): the sidecar of the family's first file
+                # that has one
                 sidecar = next(
                     (
                         o['json']
@@ -913,7 +915,7 @@ def build_template(
     refs = citations.resolve_references(
         _as_list(md.get('ReferencesAndLinks')), cache, offline=offline
     )
-    license_record = licenses.resolve(tpl.id, md.get('License'), tpl.texts.get('LICENSE'))
+    license_record = licenses.resolve(md.get('License'), tpl.texts.get('LICENSE'))
     license_record['text'] = tpl.texts.get('LICENSE')
     for row in rows:
         if row['kind'] not in ('volume', 'mesh', 'meshdata'):
@@ -922,19 +924,18 @@ def build_template(
         family = families.get(row['family']) if row['section'] == 'atlases' else None
         found = licenses.asset(
             license_record,
-            row['entities'],
             (sidecar or {}).get('License'),
             is_atlas=row['section'] == 'atlases',
             atlas_license=(family or {}).get('license'),
         )
         if found:
             row['asset_license'] = found
-    # Summary for the overview: one entry per atlas family (or curated scope)
+    # Summary for the overview: one entry per atlas family (or file)
     asset_licenses: dict[str, dict[str, Any]] = {}
     for row in rows:
         found = row.get('asset_license') or {}
         if found.get('status') == 'different':
-            name = row['family'] or found.get('scope') or row['name']
+            name = row['family'] or row['name']
             asset_licenses.setdefault(name, {'name': name, **found})
 
     return {

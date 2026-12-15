@@ -261,10 +261,11 @@ def test_partial_s3_listing_is_not_trusted(skeleton, monkeypatch):
     assert templates['Foo'].available is None  # unknown, not "only one file"
 
 
-def test_suffixless_gifti_is_a_surface():
-    """NMT31Sym's region surfaces are named *.label.gii without a suffix."""
-    assert parse('tpl-NMT31Sym_atlas-CHARM_label-ACC_scale-3_desc-k3.label.gii').kind == 'mesh'
+def test_gifti_kinds():
+    """GIFTI data files are surface data; region surfaces are meshes (``_boundary``)."""
     assert parse('tpl-X_hemi-L_den-32k_atlas-Y_dseg.label.gii').kind == 'meshdata'
+    assert parse('tpl-X_hemi-L_den-32k_desc-vaavg_midthickness.shape.gii').kind == 'meshdata'
+    assert parse('tpl-NMT31Sym_atlas-CHARM_scale-3_label-ACC_boundary.surf.gii').kind == 'mesh'
 
 
 def test_asset_licenses_in_the_index(tmp_path):
@@ -275,11 +276,17 @@ def test_asset_licenses_in_the_index(tmp_path):
         paths=[
             'tpl-MNI152Lin_res-01_T1w.nii.gz',
             'tpl-MNI152Lin_res-02_desc-SPM12_T1w.nii.gz',
+            'tpl-MNI152Lin_res-02_desc-SPM12_T1w.json',
             'tpl-MNI152Lin_res-01_atlas-A_dseg.nii.gz',
             'tpl-MNI152Lin_atlas-A_dseg.json',
             'tpl-MNI152Lin_res-01_atlas-B_dseg.nii.gz',
         ],
-        texts={'tpl-MNI152Lin_atlas-A_dseg.json': json.dumps({'License': 'CC-BY-4'})},
+        texts={
+            'tpl-MNI152Lin_res-02_desc-SPM12_T1w.json': json.dumps(
+                {'License': 'GPL-2.0-or-later'}
+            ),
+            'tpl-MNI152Lin_atlas-A_dseg.json': json.dumps({'License': 'CC-BY-4'}),
+        },
         data_base_url='https://example.org/tpl-MNI152Lin/',
     )
     record = build_template(tpl, CitationCache(None), tmp_path, offline=True)
@@ -291,7 +298,7 @@ def test_asset_licenses_in_the_index(tmp_path):
         'status': 'unrecorded'
     }
     assert [(a['name'], a['id']) for a in record['asset_licenses']] == [
-        ('Files with the desc-SPM12 entity (curated from SPM12)', 'GPL-2.0-or-later'),
+        ('tpl-MNI152Lin_res-02_desc-SPM12_T1w.nii.gz', 'GPL-2.0-or-later'),
         ('A', 'CC-BY-4.0'),
     ]
 

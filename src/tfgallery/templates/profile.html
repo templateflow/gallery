@@ -148,8 +148,6 @@
         {{ license_badge(lic) }}
         {% if lic.url %}<a href="{{ lic.url }}" rel="noopener">{{ lic.id }}</a>{% endif %}
         {% if lic.summary %}<br>{{ lic.summary }}{% endif %}
-        {% for extra in lic.also %}<br>{{ extra.scope }}: {{ license_badge(extra) }}{% endfor %}
-        {% if lic.note %}<br><span class="tfg-note">{{ lic.note }}</span>{% endif %}
         {% if lic.raw and lic.raw not in (lic.label, lic.id) %}<br><span class="tfg-muted">As stated in template_description.json: &ldquo;{{ lic.raw }}&rdquo;</span>{% endif %}
         <br><button type="button" class="tfg-link" data-dialog="tfg-license">Read the full license</button>
         <p class="tfg-muted tfg-lic-scope">This is the license of the template. Atlases and other files may carry their own:
@@ -293,7 +291,6 @@ datalad get -n {{ ('tpl-' ~ t.id) | shquote }}
     <p class="tfg-dialog__title" id="tfg-license-title">License of the {{ t.id }} template</p>
     <div class="tfg-lic-inview" data-tfg-license-inview hidden></div>
     <p>{{ license_badge(lic) }} {% if lic.url %}<a href="{{ lic.url }}" rel="noopener">{{ lic.url }}</a>{% endif %}</p>
-    {% if lic.note %}<p class="tfg-note">{{ lic.note }}</p>{% endif %}
     {% if lic.text %}<pre class="tfg-pre" tabindex="0">{{ lic.text }}</pre>
     {% else %}<p class="tfg-muted">This template has no LICENSE file.{% if lic.raw %} Its metadata states: &ldquo;{{ lic.raw }}&rdquo;.{% endif %}</p>{% endif %}
   </dialog>

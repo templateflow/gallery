@@ -92,8 +92,8 @@ the Archive get no `templateflow.api.get` snippets.
 Licenses come from the metadata first: the SPDX expression in `License` (template
 description, atlas descriptions, sidecars) or on the first line of LICENSE
 (`SPDX-License-Identifier:`). `src/tfgallery/data/licenses.yml` describes each license id
-(label, family, what it permits), holds the curated license of templates whose metadata do
-not give one (TemplateFlow 1.x), and maps known spellings of license names to SPDX ids.
+(label, family, what it permits) and maps known spellings of license names to SPDX ids (for
+the TemplateFlow 1.x metadata of templates under review).
 Ids it does not describe are shown as given. The summaries are not legal advice; the
 profile page always links the full license text.
 
