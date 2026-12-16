@@ -193,6 +193,27 @@ def test_validation_mark_passed(submission, tmp_path):
     assert 'tfg-mark--fail' not in block
 
 
+@pytest.mark.parametrize(
+    ('warnings', 'text'),
+    [
+        (0, 'Validation passed'),
+        (1, 'Validation passed, 1 warning'),
+        (3, 'Validation passed, 3 warnings'),
+    ],
+)
+def test_validation_mark_passed_counts_warnings(submission, tmp_path, warnings, text):
+    import re
+
+    block = _profile(
+        submission,
+        tmp_path,
+        {'status': 'pass', 'errors': 0, 'warnings': warnings, 'report_url': REPORT},
+    )
+    assert 'tfg-mark--pass' in block
+    shown = re.search(r'&#10003;</span>\s*(.*?)\s*<span class="tfg-sep">', block, re.DOTALL)
+    assert shown.group(1) == text
+
+
 def test_validation_mark_failed(submission, tmp_path):
     block = _profile(
         submission,

@@ -38,7 +38,7 @@
       <p class="tfg-review tfg-review__validation is-{{ v.status or 'not-run' }}">
         {% if v.status == 'pass' %}
         <span class="tfg-mark tfg-mark--pass" aria-hidden="true">&#10003;</span>
-        Validation passed
+        Validation passed{% if v.warnings %}, {{ v.warnings }} warning{{ '' if v.warnings == 1 else 's' }}{% endif %}
         {% elif v.status == 'fail' %}
         <span class="tfg-mark tfg-mark--fail" aria-hidden="true">&#10007;</span>
         <span class="tfg-k">Validation</span>
