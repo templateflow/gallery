@@ -1054,27 +1054,58 @@ def review_record(raw: Any) -> dict[str, Any] | None:
     }
 
 
-def _validation_record(raw: Any) -> dict[str, Any] | None:
-    """The summary of ``tfmgr validate`` that intake-previews computes for a submission.
+#: The only reports a page links to: the summary of a GitHub Actions run of templateflow
+REPORT_URL = re.compile(
+    r'https://github\.com/templateflow/(?!\.+/)[A-Za-z0-9._-]+/actions/runs/\d+'
+)
+VALIDATION_STATUS = ('pass', 'fail', 'not-run')
 
-    >>> _validation_record({'ruleset': '26.0.0rc15', 'mode': 'strict',
-    ...                     'summary': {'error': 2, 'warning': True, 'info': -1}})
-    {'ruleset': '26.0.0rc15', 'mode': 'strict', 'summary': {'error': 2}}
+
+def _tally(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
+def _validation_record(raw: Any) -> dict[str, Any] | None:
+    """The result of ``tfmgr validate`` that intake-previews computes for a submission.
+
+    ``status`` (``pass``, ``fail`` or ``not-run``), the counts of ``errors`` and
+    ``warnings``, and ``report_url``, the run whose summary holds the full report. A record
+    with the counts only (``summary``, from earlier intake-previews) gets its status from
+    them.
+
+    >>> _validation_record({'status': 'fail', 'errors': 2, 'warnings': 1,
+    ...                     'report_url': 'javascript:alert(1)'})['report_url'] is None
+    True
+    >>> old = _validation_record({'ruleset': '26.0.0rc15', 'mode': 'strict',
+    ...                           'summary': {'error': 2, 'warning': True, 'info': -1}})
+    >>> old['summary'], old['status'], old['errors'], old['warnings']
+    ({'error': 2}, 'fail', 2, None)
     """
     if not isinstance(raw, dict):
         return None
     summary = raw.get('summary') if isinstance(raw.get('summary'), dict) else {}
     ruleset = raw.get('ruleset')
+    counts = {k: _tally(summary.get(k)) for k in ('error', 'warning', 'info')}
+    errors = _tally(raw.get('errors'))
+    warnings = _tally(raw.get('warnings'))
+    errors = counts['error'] if errors is None else errors
+    warnings = counts['warning'] if warnings is None else warnings
+    status = raw.get('status') if raw.get('status') in VALIDATION_STATUS else None
+    if status is None and errors is not None:
+        status = 'fail' if errors else 'pass'
+    if status == 'pass' and errors:
+        status = 'fail'
+    report = raw.get('report_url')
     return {
         'ruleset': ruleset[:40] if isinstance(ruleset, str) else None,
         'mode': raw.get('mode') if raw.get('mode') in ('strict', 'legacy', 'auto') else None,
-        'summary': {
-            k: summary[k]
-            for k in ('error', 'warning', 'info')
-            if isinstance(summary.get(k), int)
-            and not isinstance(summary.get(k), bool)
-            and summary[k] >= 0
-        },
+        'summary': {k: n for k, n in counts.items() if n is not None},
+        'status': status,
+        'errors': errors,
+        'warnings': warnings,
+        'report_url': (
+            report if isinstance(report, str) and REPORT_URL.fullmatch(report) else None
+        ),
     }
 
 
@@ -1087,9 +1118,10 @@ def build_index(
 ) -> dict[str, Any]:
     """Build ``<out_dir>/templates.json`` (and label tables under ``<out_dir>/luts``).
 
-    ``review`` (``{tpl-X: {pr, pr_url, title, author, repo, commit, problems}}``) describes
-    templates under review: the pull request proposing each one, and why some of its files
-    are not served (``problems``: ``{path: reason}``).
+    ``review`` (``{tpl-X: {pr, pr_url, title, author, repo, commit, problems, validation}}``)
+    describes templates under review: the pull request proposing each one, why some of its
+    files are not served (``problems``: ``{path: reason}``), and the result of their
+    validation (``validation``: see ``_validation_record``).
     """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)

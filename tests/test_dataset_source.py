@@ -154,3 +154,103 @@ def test_review_rendering_is_escaped(submission, tmp_path):
     payload = json.loads((site / 'templates' / '_data' / 'Sub.json').read_text())
     assert payload['missing_label'] == 'not in preview'
     assert Path(site / 'templates' / '_data' / 'Sub.json').exists()
+
+
+REPORT = 'https://github.com/templateflow/intake-previews/actions/runs/987654321'
+
+
+def _profile(submission, tmp_path, validation):
+    """The profile page of tpl-Sub, built with mkdocs (strict) from this validation record."""
+    mkdocs_build = pytest.importorskip('mkdocs.commands.build')
+    from mkdocs.config import load_config
+
+    out = tmp_path / 'gallery'
+    source = DatasetSource(submission, data_base_url='https://data.example.org', available={})
+    review = {'tpl-Sub': {'pr': 7, 'validation': validation}}
+    build_index(source, out, offline=True, review=review)
+    docs = tmp_path / 'docs'
+    docs.mkdir(exist_ok=True)
+    (docs / 'index.md').write_text('# Previews\n')
+    config_file = tmp_path / 'mkdocs.yml'
+    config_file.write_text(
+        f'site_name: Test\ntheme: {{name: mkdocs}}\nplugins:\n  - tfgallery:\n'
+        f'      data_dir: {out}\n'
+    )
+    mkdocs_build.build(load_config(str(config_file), strict=True))
+    html = (tmp_path / 'site' / 'templates' / 'Sub' / 'index.html').read_text()
+    start = html.index('tfg-review__validation')
+    return html[start : html.index('</p>', start)]
+
+
+def test_validation_mark_passed(submission, tmp_path):
+    block = _profile(
+        submission, tmp_path, {'status': 'pass', 'errors': 0, 'warnings': 3, 'report_url': REPORT}
+    )
+    assert 'is-pass' in block
+    assert 'tfg-mark--pass' in block
+    assert 'Validation passed' in block
+    assert f'<a href="{REPORT}" rel="noopener">Full report</a>' in block
+    assert 'tfg-mark--fail' not in block
+
+
+def test_validation_mark_failed(submission, tmp_path):
+    block = _profile(
+        submission,
+        tmp_path,
+        {'status': 'fail', 'errors': 1, 'warnings': 2, 'report_url': REPORT, 'mode': 'strict'},
+    )
+    assert 'is-fail' in block
+    assert 'tfg-mark--fail' in block
+    assert '1 error, 2 warnings' in block
+    assert 'Full report' in block
+    assert 'Validation passed' not in block
+
+
+def test_validation_not_checked_has_no_report(submission, tmp_path):
+    block = _profile(submission, tmp_path, {'status': 'not-run', 'report_url': REPORT})
+    assert 'not checked' in block
+    assert 'Full report' not in block
+    assert 'tfg-mark' not in block
+
+
+def test_validation_counts_only_record(submission, tmp_path):
+    """Records written by earlier intake-previews: counts, no status and no report."""
+    block = _profile(
+        submission,
+        tmp_path,
+        {'ruleset': '26.0.0', 'mode': 'strict', 'summary': {'error': 2, 'warning': 1}},
+    )
+    assert 'tfg-mark--fail' in block
+    assert '2 errors, 1 warning' in block
+    assert '(strict mode, rule set 26.0.0)' in block
+    assert 'Full report' not in block
+
+
+@pytest.mark.parametrize(
+    'url',
+    [
+        'javascript:alert(1)',
+        'https://github.com/evil/intake-previews/actions/runs/1',
+        'https://github.com/templateflow/x"><script>alert(1)</script>/actions/runs/1',
+    ],
+)
+def test_validation_hostile_values_are_dropped_or_escaped(submission, tmp_path, url):
+    block = _profile(
+        submission,
+        tmp_path,
+        {
+            'status': 'fail" onmouseover="alert(1)',
+            'errors': 1,
+            'warnings': 0,
+            'report_url': url,
+            'ruleset': '"><script>alert(1)</script>',
+            'mode': 'strict',
+        },
+    )
+    assert 'Full report' not in block
+    assert '<script>' not in block
+    assert 'onmouseover' not in block
+    assert 'javascript:' not in block
+    assert '&#34;&gt;&lt;script&gt;' in block or '&quot;&gt;&lt;script&gt;' in block
+    # An unknown status is not taken: the counts say it failed
+    assert 'is-fail' in block
