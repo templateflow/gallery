@@ -1,5 +1,7 @@
 """The skeleton of TemplateFlow 2.0: renames, legacy names, sizes, atlases, cohorts, root."""
 
+import pytest
+
 from tfgallery.index import build_index
 from tfgallery.sources import SkeletonSource
 
@@ -185,9 +187,63 @@ def test_review_keeps_the_validation_summary():
             },
         }
     )
+    # Records of earlier intake-previews (counts only) get their status from the counts
     assert record['validation'] == {
         'ruleset': '26.0.0rc15',
         'mode': 'strict',
         'summary': {'error': 1, 'warning': 4, 'info': 0},
+        'status': 'fail',
+        'errors': 1,
+        'warnings': 4,
+        'report_url': None,
     }
     assert review_record({'validation': 'bad'})['validation'] is None
+
+
+REPORT = 'https://github.com/templateflow/intake-previews/actions/runs/123456'
+
+
+@pytest.mark.parametrize(
+    'url',
+    [
+        'javascript:alert(1)',
+        'https://github.com/evil/intake-previews/actions/runs/1',
+        'https://github.com/templateflow/intake-previews/actions/runs/1/../../../evil',
+        'https://github.com/templateflow/intake-previews/actions/runs/1?x=1',
+        'https://github.com/templateflow/intake-previews/actions/runs/1#x',
+        'https://github.com/templateflow/intake-previews/actions/runs/1\n',
+        'https://github.com/templateflow/intake-previews/actions/runs/',
+        'https://github.com/templateflow/../actions/runs/1',
+        'https://github.com.evil.org/templateflow/x/actions/runs/1',
+        'http://github.com/templateflow/intake-previews/actions/runs/1',
+        'https://github.com/templateflow/x"onmouseover="alert(1)/actions/runs/1',
+        f' {REPORT}',
+        ['list'],
+        42,
+    ],
+)
+def test_review_drops_other_report_urls(url):
+    from tfgallery.index import review_record
+
+    record = review_record({'validation': {'status': 'pass', 'report_url': url}})
+    assert record['validation']['report_url'] is None
+    assert record['validation']['status'] == 'pass'
+
+
+def test_review_validation_mark():
+    from tfgallery.index import review_record
+
+    def mark(**validation):
+        return review_record({'validation': validation})['validation']
+
+    record = mark(status='fail', errors=3, warnings=2, report_url=REPORT, issues=['dropped'])
+    assert record['status'] == 'fail'
+    assert (record['errors'], record['warnings'], record['report_url']) == (3, 2, REPORT)
+    assert 'issues' not in record
+    assert mark(status='pass', errors=0, warnings=5)['status'] == 'pass'
+    # A pass with errors is a failure; unknown statuses and odd counts are dropped
+    assert mark(status='pass', errors=2)['status'] == 'fail'
+    assert mark(status='<b>ok</b>')['status'] is None
+    assert mark(status='not-run', errors=True, warnings=-1)['errors'] is None
+    assert mark(status='not-run', errors=True, warnings=-1)['warnings'] is None
+    assert mark(status='not-run')['status'] == 'not-run'

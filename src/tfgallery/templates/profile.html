@@ -33,11 +33,24 @@
         {% if r.pr_url %}<a href="{{ r.pr_url }}" rel="noopener">Pull request{% if r.pr %} #{{ r.pr }}{% endif %}</a>{% endif %}
         {% if r.repo %}<span class="tfg-sep">&middot;</span><a href="{{ r.repo }}{% if r.commit %}/tree/{{ r.commit }}{% endif %}" rel="noopener">{{ r.repo | replace('https://github.com/', '') }}{% if r.commit %}@{{ r.commit[:7] }}{% endif %}</a>{% endif %}
       </p>
-      {% if r.validation and r.validation.summary %}{% set v = r.validation %}{% set n = v.summary %}
-      <p class="tfg-review tfg-review__validation{{ ' has-errors' if n.error else '' }}">
+      {% if r.validation %}{% set v = r.validation %}
+      {# A mark and a link to the full report (the summary of the run that validated it) #}
+      <p class="tfg-review tfg-review__validation is-{{ v.status or 'not-run' }}">
+        {% if v.status == 'pass' %}
+        <span class="tfg-mark tfg-mark--pass" aria-hidden="true">&#10003;</span>
+        Validation passed{% if v.warnings %}, {{ v.warnings }} warning{{ '' if v.warnings == 1 else 's' }}{% endif %}
+        {% elif v.status == 'fail' %}
+        <span class="tfg-mark tfg-mark--fail" aria-hidden="true">&#10007;</span>
         <span class="tfg-k">Validation</span>
-        {{ n.error or 0 }} error{{ '' if n.error == 1 else 's' }}, {{ n.warning or 0 }} warning{{ '' if n.warning == 1 else 's' }}
-        <span class="tfg-muted">({{ v.mode or 'strict' }} mode{% if v.ruleset %}, rule set {{ v.ruleset }}{% endif %})</span>
+        {{ v.errors or 0 }} error{{ '' if v.errors == 1 else 's' }}, {{ v.warnings or 0 }} warning{{ '' if v.warnings == 1 else 's' }}
+        {% else %}
+        <span class="tfg-k">Validation</span>
+        not checked
+        {% endif %}
+        {% if v.status in ('pass', 'fail') %}
+        {% if v.report_url %}<span class="tfg-sep">&middot;</span><a href="{{ v.report_url }}" rel="noopener">Full report</a>{% endif %}
+        {% if v.mode or v.ruleset %}<span class="tfg-muted">({{ v.mode or 'strict' }} mode{% if v.ruleset %}, rule set {{ v.ruleset }}{% endif %})</span>{% endif %}
+        {% endif %}
       </p>
       {% endif %}
       {% endif %}

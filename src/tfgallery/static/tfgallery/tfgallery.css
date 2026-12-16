@@ -714,7 +714,14 @@
 
 /* --- Validation of templates under review --------------------------------------------- */
 .md-typeset .tfg-review__validation .tfg-k { margin-right: 0.3em; }
-.md-typeset .tfg-review__validation.has-errors { color: #b71c1c; }
+.md-typeset .tfg-review__validation .tfg-muted { margin-left: 0.4em; }
+.md-typeset .tfg-review__validation.is-fail { color: #b71c1c; }
+.tfg-mark { font-weight: 700; margin-right: 0.25em; }
+.tfg-mark--pass { color: #2e7d32; }
+.tfg-mark--fail { color: #c62828; }
+[data-md-color-scheme="slate"] .md-typeset .tfg-review__validation.is-fail { color: #ef9a9a; }
+[data-md-color-scheme="slate"] .tfg-mark--pass { color: #81c784; }
+[data-md-color-scheme="slate"] .tfg-mark--fail { color: #ef9a9a; }
 
 /* --- Atlas cards: links to the atlas page and the license text ------------------------- */
 .md-typeset .tfg a.tfg-atlas__id { font-weight: 700; color: inherit; text-decoration: underline dotted; }

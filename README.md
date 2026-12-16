@@ -81,7 +81,13 @@ tfgallery thumbs --index gallery-data/templates.json --out gallery-data/thumbs \
   others are listed as "not in preview".
 - `review.json` (`{tpl-X: {pr, pr_url, title, author, repo, commit, problems, validation}}`)
   links each template to its pull request, says why files are not in the preview, and
-  summarizes what `tfmgr validate` found (`{ruleset, mode, summary}`).
+  gives the result of `tfmgr validate`:
+  `{status, errors, warnings, report_url, ruleset, mode}`, where `status` is `pass`, `fail`
+  or `not-run`, and `report_url` is the GitHub Actions run whose summary holds the full
+  report (only `https://github.com/templateflow/<repo>/actions/runs/<id>` is kept). The
+  profile page shows a green tick ("Validation passed") or a red cross with the counts,
+  linking to that report, or "not checked". A record with the counts only
+  (`{ruleset, mode, summary}`) gets its status from them.
 
 Submissions are untrusted: symlinks are never followed (an annexed file is recognized by
 its link text or pointer file and sized from its annex key), and files of templates not in
