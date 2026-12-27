@@ -506,18 +506,24 @@ function onViewerEvent(type, payload) {
     updateLicense();
   }
   if (type === 'location') renderReadout(payload);
-  if (type === 'state') syncToolbar();
+  if (type !== 'location') syncToolbar();
   scheduleHash();
 }
 
 function syncToolbar() {
   root.querySelector('[data-view-select]').value = state.viewer.view;
+  const shader = root.querySelector('[data-shader-select]');
+  shader.value = state.viewer.shader;
+  shader.parentElement.hidden = !state.viewer.layers.some((l) => l.kind === 'mesh');
 }
 
 function wireToolbar() {
   root.querySelector('[data-view-select]').addEventListener('change', (event) => {
     state.viewer.setView(event.target.value);
   });
+  const shader = root.querySelector('[data-shader-select]');
+  shader.replaceChildren(...state.viewer.nv.meshShaders.map((name) => el('option', { value: name }, name)));
+  shader.addEventListener('change', () => state.viewer.setShader(shader.value));
   root.querySelector('.tfg-toolbar').addEventListener('click', (event) => {
     const share = event.target.closest('[data-action="share"]');
     if (share) {
@@ -588,9 +594,9 @@ function buildLayers(list) {
         el('select', { dataset: { uid: layer.uid, ctl: 'colormap' } },
           cmaps.map((c) => el('option', { value: c, selected: c === layer.colormap }, c)))));
       controls.push(el('span', { class: 'tfg-ctl' }, 'Range ',
-        el('input', { type: 'number', step: 'any', value: fmt(layer.obj.cal_min), 'aria-label': 'Minimum',
+        el('input', { type: 'number', step: 'any', value: fmt(layer.obj.calMin), 'aria-label': 'Minimum',
           dataset: { uid: layer.uid, ctl: 'min' } }),
-        el('input', { type: 'number', step: 'any', value: fmt(layer.obj.cal_max), 'aria-label': 'Maximum',
+        el('input', { type: 'number', step: 'any', value: fmt(layer.obj.calMax), 'aria-label': 'Maximum',
           dataset: { uid: layer.uid, ctl: 'max' } })));
     }
     if (layer.kind === 'volume' && layer.nFrames > 1) {
@@ -628,7 +634,9 @@ function fmt(value) {
 
 function frameLabel(layer) {
   const name = layer.frames?.[layer.frame];
-  return `${layer.frame + 1}/${layer.nFrames}${name ? `: ${name}` : ''}`;
+  // niivue loads the frames that fit in 2 GiB
+  const rest = layer.nTotal > layer.nFrames ? ` (${layer.nTotal} in the file, too large to load whole)` : '';
+  return `${layer.frame + 1}/${layer.nFrames}${name ? `: ${name}` : ''}${rest}`;
 }
 
 function wireLayers() {
@@ -690,8 +698,9 @@ function writeHash() {
     if (state.scope[key]) params.set(key, state.scope[key]);
   }
   params.set('view', viewer.view);
+  if (viewer.shader !== 'phong') params.set('shader', viewer.shader);
   const mm = viewer.location?.mm;
-  if (mm && viewer.nv.volumes.length) {
+  if (mm && viewer.layers.length) {
     params.set('xyz', [mm[0], mm[1], mm[2]].map((v) => v.toFixed(1)).join(','));
   }
   // Paths are percent-encoded, so ',' and '~' are safe separators
@@ -717,7 +726,8 @@ function parseHash() {
   });
   const xyz = params.get('xyz')?.split(',').map(Number);
   return {
-    view: params.get('view'), xyz: xyz && xyz.length === 3 && xyz.every(Number.isFinite) ? xyz : null, layers,
+    view: params.get('view'), shader: params.get('shader'),
+    xyz: xyz && xyz.length === 3 && xyz.every(Number.isFinite) ? xyz : null, layers,
     cohort: params.get('cohort'), res: params.get('res'), den: params.get('den'),
   };
 }
@@ -737,6 +747,7 @@ async function restore(saved) {
       const layer = state.viewer.layers.find((l) => l.file && l.file.path === file.path);
       if (layer && spec.frame && layer.nFrames > spec.frame) state.viewer.setFrame(layer, spec.frame);
     }
+    if (saved.shader) state.viewer.setShader(saved.shader);
     if (saved.view) state.viewer.setView(saved.view);
     if (saved.xyz) state.viewer.setCrosshair(saved.xyz);
   } finally {
