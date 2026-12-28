@@ -11,7 +11,7 @@ This package builds a static, browsable profile for each template:
 - a cohort selector (next to the template name) and resolution and density selectors
   (above the viewer) that switch what is shown and which files are listed;
 - an Atlases tab with one card per atlas family: pick a variant and load it, with region
-  names on hover;
+  names on hover (on a click for surfaces);
 - Python (`templateflow.api.get`) and DataLad snippets for every file, for the python
   client 26.0 (TemplateFlow 2.0 names) and, with their earlier names, for clients 25.x
   (tabs in "Get it" choose the client of every snippet);

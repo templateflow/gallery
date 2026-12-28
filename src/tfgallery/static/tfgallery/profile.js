@@ -511,6 +511,7 @@ function onViewerEvent(type, payload) {
     refreshAtlasCards();
     updateLicense();
   }
+  if (type === 'state') updateSurfaceControls();
   if (type === 'location') renderReadout(payload);
   if (type !== 'location') syncToolbar();
   scheduleHash();
@@ -607,12 +608,12 @@ function buildLayers(list) {
           dataset: { uid: layer.uid, ctl: 'min' } }),
         el('input', { type: 'number', step: 'any', value: fmt(layer.obj.calMax), 'aria-label': 'Maximum',
           dataset: { uid: layer.uid, ctl: 'max' } })));
-    }
-    if (layer.kind === 'meshdata' && layer.colormap !== 'labels') {
-      controls.push(el('label', { class: 'tfg-ctl' }, 'Out of range ',
-        el('select', { dataset: { uid: layer.uid, ctl: 'outOfRange' } },
-          Object.entries(OUT_OF_RANGE).map(([value, text]) => el('option',
-            { value, selected: value === layer.outOfRange }, text)))));
+      if (layer.kind === 'meshdata') {
+        controls.push(el('label', { class: 'tfg-ctl' }, 'Out of range ',
+          el('select', { dataset: { uid: layer.uid, ctl: 'outOfRange' } },
+            Object.entries(OUT_OF_RANGE).map(([value, text]) => el('option',
+              { value, selected: value === layer.outOfRange }, text)))));
+      }
     }
     if (layer.kind === 'volume' && (layer.nFrames > 1 || layer.nTotal > layer.nFrames)) {
       controls.push(el('label', { class: 'tfg-ctl tfg-ctl--wide' }, 'Frame ',
@@ -641,6 +642,18 @@ function buildLayers(list) {
         el('span', { class: 'tfg-layer__tools' }, tools)),
       el('div', { class: 'tfg-layer__controls' }, controls));
   }));
+}
+
+/** An edit of surface data changes both hemispheres. In place: a rebuild would lose a click under way. */
+function updateSurfaceControls() {
+  for (const { uid, kind, colormap, outOfRange, obj } of state.viewer.layers) {
+    if (kind !== 'meshdata') continue;
+    const values = { colormap, outOfRange, min: fmt(obj.calMin), max: fmt(obj.calMax) };
+    for (const [ctl, value] of Object.entries(values)) {
+      const control = root.querySelector(`.tfg-layers__list [data-uid="${uid}"][data-ctl="${ctl}"]`);
+      if (control && control !== document.activeElement) control.value = value;
+    }
+  }
 }
 
 function fmt(value) {
@@ -735,7 +748,7 @@ function parseHash() {
   const raw = hash.match(/(?:^|&)layers=([^&]*)/)?.[1] || '';
   const layers = raw.split(',').filter(Boolean).flatMap((item) => {
     const [path, opacity, colormap, frame, outOfRange, min, max] = item.split('~');
-    const range = [parseFloat(min), parseFloat(max)];
+    const range = [min, max].map(parseFloat);
     let decoded;
     try {
       decoded = decodeURIComponent(path);

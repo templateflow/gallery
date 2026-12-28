@@ -145,7 +145,12 @@ export class Viewer {
   /** niivue keeps the crosshair's place in the scene box, which layers resize: keep its mm. */
   layersChanged() {
     if (this.layers.length) {
-      if (this.location) this.setCrosshair(this.location.mm);
+      if (this.location) {
+        const { mm, surface, vox } = this.location;
+        // Without a volume, follow a surface moved by separateHemispheres
+        this.setCrosshair(surface && !vox
+          ? [surface.mm[0] + (surface.layer.shift || 0), mm[1], mm[2]] : mm);
+      }
     } else {
       this.location = null;
       this.emit('location', null);
@@ -295,8 +300,9 @@ export class Viewer {
     }
     const isLabel = file.ext === '.label.gii';
     const other = this.otherHemisphere({ file });
-    const colormap = options.colormap ?? other?.colormap ?? (file.suffix === 'sulc' ? 'gray' : 'viridis');
-    const chosenRange = options.range ?? (other?.isRangeChosen ? other.range : null);
+    // The other hemisphere first: it may have been edited since the options were read
+    const colormap = other?.colormap ?? options.colormap ?? (file.suffix === 'sulc' ? 'gray' : 'viridis');
+    const chosenRange = other?.isRangeChosen ? other.range : options.range;
     const opacity = options.opacity ?? 0.9;
     const obj = await this.nv.addMeshLayer(this.nv.meshes.indexOf(parent.obj), {
       url: this.url(file), name: file.name, opacity,
@@ -307,7 +313,7 @@ export class Viewer {
       uid: nextUid++, file, kind: 'meshdata', obj, parent, name: file.name, opacity,
       colormap: isLabel ? 'labels' : colormap, isRangeChosen: Boolean(chosenRange),
       range: chosenRange || robustRange(obj.values) || [obj.calMin, obj.calMax],
-      values: obj.values, outOfRange: options.outOfRange ?? other?.outOfRange ?? 'clamp',
+      values: obj.values, outOfRange: other?.outOfRange ?? options.outOfRange ?? 'clamp',
     };
     this.layers.push(layer);
     await this.updateSurfaceData();
@@ -408,19 +414,23 @@ export class Viewer {
   }
 
   /** Change how surface data are shown, on both hemispheres. */
-  setSurfaceData(layer, change) {
+  setSurfaceData(layer, { min, max, ...change }) {
     return this.run(async () => {
+      if (Number.isFinite(min) || Number.isFinite(max)) {
+        const { calMin, calMax } = layer.obj; // now, not before the queued changes
+        change.range = [Number.isFinite(min) ? min : calMin, Number.isFinite(max) ? max : calMax];
+        change.isRangeChosen = true;
+      }
       for (const l of [layer, this.otherHemisphere(layer)]) if (l) Object.assign(l, change);
       await this.updateSurfaceData();
-      this.emit('layers');
+      this.emit('state');
     });
   }
 
   setRange(layer, min, max) {
     if (layer.kind === 'meshdata') {
-      const { calMin, calMax } = layer.obj;
-      const range = [Number.isFinite(min) ? min : calMin, Number.isFinite(max) ? max : calMax];
-      this.setSurfaceData(layer, { range, isRangeChosen: true });
+      this.setSurfaceData(layer, { min, max });
+      return;
     }
     if (layer.kind !== 'volume') return;
     this.nv.setVolume(this.nv.volumes.indexOf(layer.obj), {
