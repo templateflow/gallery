@@ -1,6 +1,6 @@
 // Template profile page: file panel, niivue viewer, layers, readout, shareable state.
 import { confirmDialog, copyText, el, filesize, fileUrl, niftiInfo, shortName, wireButtons } from './util.js';
-import { COLORMAPS, MESH_PREFERENCE, meshKey, pickGeometry, Viewer } from './viewer.js';
+import { COLORMAPS, MESH_PREFERENCE, meshKey, pickGeometry, SHADERS, Viewer } from './viewer.js';
 
 const MIME = 'application/x-tfgallery-file';
 const VIEWABLE = new Set(['volume', 'mesh', 'meshdata']);
@@ -522,7 +522,7 @@ function wireToolbar() {
     state.viewer.setView(event.target.value);
   });
   const shader = root.querySelector('[data-shader-select]');
-  shader.replaceChildren(...state.viewer.nv.meshShaders.map((name) => el('option', { value: name }, name)));
+  shader.replaceChildren(...SHADERS.map((name) => el('option', { value: name }, name)));
   shader.addEventListener('change', () => state.viewer.setShader(shader.value));
   root.querySelector('.tfg-toolbar').addEventListener('click', (event) => {
     const share = event.target.closest('[data-action="share"]');
@@ -599,9 +599,10 @@ function buildLayers(list) {
         el('input', { type: 'number', step: 'any', value: fmt(layer.obj.calMax), 'aria-label': 'Maximum',
           dataset: { uid: layer.uid, ctl: 'max' } })));
     }
-    if (layer.kind === 'volume' && layer.nFrames > 1) {
+    if (layer.kind === 'volume' && (layer.nFrames > 1 || layer.nTotal > layer.nFrames)) {
       controls.push(el('label', { class: 'tfg-ctl tfg-ctl--wide' }, 'Frame ',
         el('input', { type: 'range', min: '0', max: String(layer.nFrames - 1), step: '1', value: String(layer.frame),
+          disabled: layer.nFrames === 1,
           dataset: { uid: layer.uid, ctl: 'frame' } }),
         el('output', { class: 'tfg-frame-name' }, frameLabel(layer))));
     }

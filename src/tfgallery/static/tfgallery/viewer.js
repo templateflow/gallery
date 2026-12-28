@@ -13,6 +13,7 @@ const VIEWS = {
 export const MESH_PREFERENCE = ['midthickness', 'inflated', 'veryinflated', 'pial', 'white', 'sphere', 'flat'];
 export const COLORMAPS = ['gray', 'bone', 'hot', 'warm', 'cool', 'plasma', 'viridis', 'inferno',
   'red', 'green', 'blue', 'winter'];
+export const SHADERS = ['phong', 'flat', 'harmonics', 'rim', 'crevice', 'matte', 'toon', 'outline'];
 
 let nextUid = 1;
 
@@ -104,6 +105,12 @@ export class Viewer {
     for (const listener of this.listeners) listener(type, payload);
   }
 
+  /** niivue keeps the crosshair's place in the scene box, which layers resize: keep its mm. */
+  layersChanged() {
+    if (this.location && this.layers.length) this.setCrosshair(this.location.mm);
+    this.emit('layers');
+  }
+
   url(file) {
     return fileUrl(this.data.base, file.path);
   }
@@ -132,7 +139,7 @@ export class Viewer {
   addLocal(files) {
     return this.run(async () => {
       for (const file of files) {
-        const isMesh = this.nv.meshExtensions.includes(file.name.split('.').pop().toUpperCase());
+        const isMesh = this.nv.meshExtensions.includes(file.name.replace(/\.gz$/i, '').split('.').pop().toUpperCase());
         const opacity = !isMesh && this.nv.volumes.length ? 0.5 : 1;
         const obj = isMesh
           ? await this.nv.addMesh({ url: file, name: file.name, shaderType: this.shader })
@@ -141,11 +148,11 @@ export class Viewer {
           uid: nextUid++, file: null, local: true, kind: isMesh ? 'mesh' : 'volume', obj,
           name: file.name, opacity,
           colormap: isMesh ? null : (obj.colormapLabel ? 'labels' : obj.colormap.toLowerCase()),
-          nFrames: obj.nFrame4D || 1, frame: 0,
+          nFrames: obj.nFrame4D || 1, nTotal: obj.nTotalFrame4D, frame: 0,
         });
       }
       this.defaultView();
-      this.emit('layers');
+      this.layersChanged();
     });
   }
 
@@ -200,7 +207,7 @@ export class Viewer {
     }
     this.layers.push(layer);
     if (options.index !== undefined) await this.moveTo(layer, options.index);
-    this.emit('layers');
+    this.layersChanged();
     return layer;
   }
 
@@ -212,7 +219,7 @@ export class Viewer {
     const layer = { uid: nextUid++, file, kind: 'mesh', obj, name: file.name, opacity, colormap: null };
     this.layers.push(layer);
     this.defaultView();
-    this.emit('layers');
+    this.layersChanged();
     return layer;
   }
 
@@ -237,12 +244,17 @@ export class Viewer {
       colormap: isLabel ? 'labels' : colormap,
     };
     this.layers.push(layer);
-    this.emit('layers');
+    this.layersChanged();
     return layer;
   }
 
   remove(layer) {
-    return this.run(() => this.removeNow(layer));
+    return this.run(async () => {
+      await this.removeNow(layer);
+      if (this.layers.length) return;
+      this.location = null;
+      this.emit('location', null);
+    });
   }
 
   async removeNow(layer) {
@@ -257,7 +269,7 @@ export class Viewer {
       await this.nv.removeMeshLayer(this.nv.meshes.indexOf(mesh), mesh.layers.indexOf(layer.obj));
     }
     this.layers = this.layers.filter((l) => l !== layer);
-    this.emit('layers');
+    this.layersChanged();
   }
 
   setOpacity(layer, value) {
@@ -307,7 +319,7 @@ export class Viewer {
     ordered.splice(target, 0, layer);
     const others = this.layers.filter((l) => l.kind !== 'volume');
     this.layers = [...ordered, ...others];
-    this.emit('layers');
+    this.layersChanged();
   }
 
   move(layer, step) {
@@ -326,10 +338,13 @@ export class Viewer {
         if (!this.layers.includes(layer)) return null;
         const index = this.layers.filter((l) => l.kind === 'volume').indexOf(layer);
         const { opacity, colormap } = layer;
+        const mm = this.location?.mm; // removing the layer may clamp it
         await this.removeNow(layer);
-        return await this.addVolume(file, {
+        const added = await this.addVolume(file, {
           opacity, ...(colormap === 'labels' ? {} : { colormap }), index,
         });
+        if (mm) this.setCrosshair(mm);
+        return added;
       } finally {
         this.pending.delete(file.path);
       }
@@ -351,7 +366,7 @@ export class Viewer {
 
   /** Shade every surface, also those added later. */
   setShader(name) {
-    if (!this.nv.meshShaders.includes(name)) return;
+    if (!SHADERS.includes(name)) return;
     this.shader = name;
     this.nv.meshes.forEach((_, index) => this.nv.setMesh(index, { shaderType: name }));
     this.emit('state');
