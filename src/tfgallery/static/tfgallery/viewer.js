@@ -296,6 +296,7 @@ export class Viewer {
     const isLabel = file.ext === '.label.gii';
     const other = this.otherHemisphere({ file });
     const colormap = options.colormap ?? other?.colormap ?? (file.suffix === 'sulc' ? 'gray' : 'viridis');
+    const chosenRange = options.range ?? (other?.isRangeChosen ? other.range : null);
     const opacity = options.opacity ?? 0.9;
     const obj = await this.nv.addMeshLayer(this.nv.meshes.indexOf(parent.obj), {
       url: this.url(file), name: file.name, opacity,
@@ -304,8 +305,8 @@ export class Viewer {
     });
     const layer = {
       uid: nextUid++, file, kind: 'meshdata', obj, parent, name: file.name, opacity,
-      colormap: isLabel ? 'labels' : colormap, isRangeChosen: Boolean(other?.isRangeChosen),
-      range: other?.isRangeChosen ? other.range : robustRange(obj.values) || [obj.calMin, obj.calMax],
+      colormap: isLabel ? 'labels' : colormap, isRangeChosen: Boolean(chosenRange),
+      range: chosenRange || robustRange(obj.values) || [obj.calMin, obj.calMax],
       values: obj.values, outOfRange: options.outOfRange ?? other?.outOfRange ?? 'clamp',
     };
     this.layers.push(layer);

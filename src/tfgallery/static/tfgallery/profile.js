@@ -376,7 +376,8 @@ async function reconcile(before) {
     const twin = findTwin(layer.file, want);
     if (twin) {
       const { opacity, colormap, outOfRange } = layer;
-      swap.children.push({ twin, opacity, colormap, outOfRange });
+      const range = layer.isRangeChosen ? layer.range : undefined;
+      swap.children.push({ twin, opacity, colormap, outOfRange, range });
     } else dropped.push({ layer, want });
   }
   const loads = swaps.flatMap((s) => [s.twin, ...s.children.map((c) => c.twin)]).filter((f) => !viewer.has(f.path));
@@ -706,7 +707,10 @@ function writeHash() {
     const parts = [encodeURIComponent(l.file.path).replace(/~/g, '%7E'), Number(l.opacity.toFixed(2))];
     if (l.kind !== 'mesh' && l.colormap !== 'labels') parts.push(l.colormap);
     else parts.push('');
-    if (l.nFrames > 1 && l.frame) parts.push(l.frame);
+    parts.push(l.nFrames > 1 && l.frame ? l.frame : '');
+    if (l.kind === 'meshdata' && l.colormap !== 'labels') {
+      parts.push(l.outOfRange === 'clamp' ? '' : l.outOfRange, ...(l.isRangeChosen ? l.range : []));
+    }
     return parts.join('~').replace(/~+$/, '');
   });
   const params = new URLSearchParams();
@@ -730,7 +734,8 @@ function parseHash() {
   const params = new URLSearchParams(hash.replace(/&layers=.*$/, ''));
   const raw = hash.match(/(?:^|&)layers=([^&]*)/)?.[1] || '';
   const layers = raw.split(',').filter(Boolean).flatMap((item) => {
-    const [path, opacity, colormap, frame] = item.split('~');
+    const [path, opacity, colormap, frame, outOfRange, min, max] = item.split('~');
+    const range = [parseFloat(min), parseFloat(max)];
     let decoded;
     try {
       decoded = decodeURIComponent(path);
@@ -738,7 +743,9 @@ function parseHash() {
       return []; // malformed link (e.g. truncated when pasted): skip that layer
     }
     return [{ path: decoded, opacity: opacity === undefined ? undefined : Number(opacity),
-      colormap: colormap || undefined, frame: frame ? Number(frame) : 0 }];
+      colormap: colormap || undefined, frame: frame ? Number(frame) : 0,
+      outOfRange: Object.hasOwn(OUT_OF_RANGE, outOfRange) ? outOfRange : undefined,
+      range: range.every(Number.isFinite) ? range : undefined }];
   });
   const xyz = params.get('xyz')?.split(',').map(Number);
   return {
@@ -756,7 +763,7 @@ async function restore(saved) {
       if (!file || !VIEWABLE.has(file.kind) || state.viewer.has(file.path)) continue;
       if (compat(file, reference()).state === 'off') continue;
       if (!(await allowed([file]))) continue;
-      const options = {};
+      const options = { outOfRange: spec.outOfRange, range: spec.range };
       if (Number.isFinite(spec.opacity)) options.opacity = spec.opacity;
       if (spec.colormap && file.kind !== 'mesh') options.colormap = spec.colormap;
       await show([file], options);
