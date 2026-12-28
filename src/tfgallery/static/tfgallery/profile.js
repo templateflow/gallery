@@ -3,6 +3,7 @@ import { confirmDialog, copyText, el, filesize, fileUrl, niftiInfo, shortName, w
 import { COLORMAPS, MESH_PREFERENCE, meshKey, pickGeometry, SHADERS, Viewer } from './viewer.js';
 
 const MIME = 'application/x-tfgallery-file';
+const OUT_OF_RANGE = { clamp: 'clamp', 'hide-low': 'hide low', hide: 'hide low and high' };
 const VIEWABLE = new Set(['volume', 'mesh', 'meshdata']);
 const PREVIEWABLE = new Set(['table', 'json', 'text']);
 const PREVIEW_MAX = 2 * 1000 ** 2;
@@ -373,8 +374,10 @@ async function reconcile(before) {
       if (value !== undefined && !sameValue(value, layer.file.entities?.[key])) want[key] = value;
     }
     const twin = findTwin(layer.file, want);
-    if (twin) swap.children.push({ twin, opacity: layer.opacity, colormap: layer.colormap });
-    else dropped.push({ layer, want });
+    if (twin) {
+      const { opacity, colormap, outOfRange } = layer;
+      swap.children.push({ twin, opacity, colormap, outOfRange });
+    } else dropped.push({ layer, want });
   }
   const loads = swaps.flatMap((s) => [s.twin, ...s.children.map((c) => c.twin)]).filter((f) => !viewer.has(f.path));
   if (!(await allowed(loads))) return false;
@@ -604,6 +607,12 @@ function buildLayers(list) {
         el('input', { type: 'number', step: 'any', value: fmt(layer.obj.calMax), 'aria-label': 'Maximum',
           dataset: { uid: layer.uid, ctl: 'max' } })));
     }
+    if (layer.kind === 'meshdata' && layer.colormap !== 'labels') {
+      controls.push(el('label', { class: 'tfg-ctl' }, 'Out of range ',
+        el('select', { dataset: { uid: layer.uid, ctl: 'outOfRange' } },
+          Object.entries(OUT_OF_RANGE).map(([value, text]) => el('option',
+            { value, selected: value === layer.outOfRange }, text)))));
+    }
     if (layer.kind === 'volume' && (layer.nFrames > 1 || layer.nTotal > layer.nFrames)) {
       controls.push(el('label', { class: 'tfg-ctl tfg-ctl--wide' }, 'Frame ',
         el('input', { type: 'range', min: '0', max: String(layer.nFrames - 1), step: '1', value: String(layer.frame),
@@ -664,6 +673,7 @@ function wireLayers() {
     if (!layer) return;
     const { ctl } = event.target.dataset;
     if (ctl === 'colormap') state.viewer.setColormap(layer, event.target.value);
+    if (ctl === 'outOfRange') state.viewer.setSurfaceData(layer, { outOfRange: event.target.value });
     if (ctl === 'min') state.viewer.setRange(layer, Number(event.target.value), NaN);
     if (ctl === 'max') state.viewer.setRange(layer, NaN, Number(event.target.value));
   });

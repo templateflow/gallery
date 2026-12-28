@@ -70,6 +70,13 @@ function robustRange(values) {
   return min < max ? [min, max] : null;
 }
 
+/** Surface data values to draw: niivue clamps to the range, and skips undefined vertices. */
+function shownValues(values, { calMin, calMax, outOfRange }) {
+  if (outOfRange === 'clamp') return values;
+  const max = outOfRange === 'hide' ? calMax : Infinity;
+  return Array.from(values, (v) => (v >= calMin && v <= max ? v : undefined));
+}
+
 export class Viewer {
   /** ``mod`` is the niivue ES module. */
   constructor(mod, canvas, data, dataUrl) {
@@ -299,6 +306,7 @@ export class Viewer {
       uid: nextUid++, file, kind: 'meshdata', obj, parent, name: file.name, opacity,
       colormap: isLabel ? 'labels' : colormap, isRangeChosen: Boolean(other?.isRangeChosen),
       range: other?.isRangeChosen ? other.range : robustRange(obj.values) || [obj.calMin, obj.calMax],
+      values: obj.values, outOfRange: options.outOfRange ?? other?.outOfRange ?? 'clamp',
     };
     this.layers.push(layer);
     await this.updateSurfaceData();
@@ -336,18 +344,20 @@ export class Viewer {
   /** Show surface data in the colormap and range of their layer; hemispheres share a colorbar. */
   async updateSurfaceData() {
     for (const layer of this.layers.filter((l) => l.kind === 'meshdata' && l.colormap !== 'labels')) {
-      const { obj, colormap, range, parent: { obj: mesh } } = layer;
+      const { obj, colormap, outOfRange, range, parent: { obj: mesh } } = layer;
       const other = this.otherHemisphere(layer);
       const otherRange = other?.range || range;
       const wanted = {
         colormap,
+        outOfRange, // ours, kept on niivue's layer to tell what it shows
         calMin: Math.min(range[0], otherRange[0]),
         calMax: Math.max(range[1], otherRange[1]),
         isColorbarVisible: !other || layer.file.entities.hemi === 'L'
           || !other.opacity || !other.parent.opacity, // hidden: so is its colorbar
       };
       if (Object.keys(wanted).every((key) => obj[key] === wanted[key])) continue;
-      await this.nv.setMeshLayerProperty(this.nv.meshes.indexOf(mesh), mesh.layers.indexOf(obj), wanted);
+      await this.nv.setMeshLayerProperty(this.nv.meshes.indexOf(mesh), mesh.layers.indexOf(obj),
+        { ...wanted, values: shownValues(layer.values, wanted) });
     }
   }
 
@@ -549,7 +559,7 @@ export class Viewer {
     }
     const { surface } = location || {};
     for (const layer of surface ? this.layers.filter((l) => l.parent === surface.layer) : []) {
-      const value = layer.obj.values[surface.vertex];
+      const value = layer.values[surface.vertex];
       const table = layer.obj.colormapLabel;
       out.push({ layer, value, label: table?.labels?.[value - table.min] ?? null });
     }
