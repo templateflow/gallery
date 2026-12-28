@@ -70,13 +70,6 @@ function robustRange(values) {
   return min < max ? [min, max] : null;
 }
 
-/** Surface data values to draw: niivue clamps to the range, and skips undefined vertices. */
-function shownValues(values, { calMin, calMax, outOfRange }) {
-  if (outOfRange === 'clamp') return values;
-  const max = outOfRange === 'hide' ? calMax : Infinity;
-  return Array.from(values, (v) => (v >= calMin && v <= max ? v : undefined));
-}
-
 export class Viewer {
   /** ``mod`` is the niivue ES module. */
   constructor(mod, canvas, data, dataUrl) {
@@ -306,14 +299,13 @@ export class Viewer {
     const opacity = options.opacity ?? 0.9;
     const obj = await this.nv.addMeshLayer(this.nv.meshes.indexOf(parent.obj), {
       url: this.url(file), name: file.name, opacity,
-      ...(isLabel ? {} : { colormap, colormapType: this.mod.COLORMAP_TYPE.MIN_TO_MAX,
-        isTransparentBelowCalMin: false }),
+      ...(isLabel ? {} : { colormap, colormapType: this.mod.COLORMAP_TYPE.MIN_TO_MAX }),
     });
     const layer = {
       uid: nextUid++, file, kind: 'meshdata', obj, parent, name: file.name, opacity,
       colormap: isLabel ? 'labels' : colormap, isRangeChosen: Boolean(chosenRange),
       range: chosenRange || robustRange(obj.values) || [obj.calMin, obj.calMax],
-      values: obj.values, outOfRange: other?.outOfRange ?? options.outOfRange ?? 'clamp',
+      outOfRange: other?.outOfRange ?? options.outOfRange ?? 'clamp',
     };
     this.layers.push(layer);
     await this.updateSurfaceData();
@@ -356,15 +348,15 @@ export class Viewer {
       const otherRange = other?.range || range;
       const wanted = {
         colormap,
-        outOfRange, // ours, kept on niivue's layer to tell what it shows
+        isTransparentBelowCalMin: outOfRange !== 'clamp',
+        isTransparentAboveCalMax: outOfRange === 'hide',
         calMin: Math.min(range[0], otherRange[0]),
         calMax: Math.max(range[1], otherRange[1]),
         isColorbarVisible: !other || layer.file.entities.hemi === 'L'
           || !other.opacity || !other.parent.opacity, // hidden: so is its colorbar
       };
       if (Object.keys(wanted).every((key) => obj[key] === wanted[key])) continue;
-      await this.nv.setMeshLayerProperty(this.nv.meshes.indexOf(mesh), mesh.layers.indexOf(obj),
-        { ...wanted, values: shownValues(layer.values, wanted) });
+      await this.nv.setMeshLayerProperty(this.nv.meshes.indexOf(mesh), mesh.layers.indexOf(obj), wanted);
     }
   }
 
@@ -570,7 +562,7 @@ export class Viewer {
     }
     const { surface } = location || {};
     for (const layer of surface ? this.layers.filter((l) => l.parent === surface.layer) : []) {
-      const value = layer.values[surface.vertex];
+      const value = layer.obj.values[surface.vertex];
       const table = layer.obj.colormapLabel;
       out.push({ layer, value, label: table?.labels?.[value - table.min] ?? null });
     }
