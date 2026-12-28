@@ -49,14 +49,6 @@ export function meshKey(file) {
   return [e.hemi, e.den, e.cohort, e.space].join('|');
 }
 
-/** The voxel of ``vol`` at world coordinates (niivue's own mm2vox knows the background only). */
-function mm2vox(vol, mm) {
-  const m = vol.matRAS; // row-major; DOMMatrix is column-major
-  const inverse = new DOMMatrix([0, 1, 2, 3].flatMap((c) => [m[c], m[4 + c], m[8 + c], m[12 + c]])).inverse();
-  const { x, y, z } = inverse.transformPoint({ x: mm[0], y: mm[1], z: mm[2] });
-  return [x, y, z].map(Math.round);
-}
-
 export class Viewer {
   /** ``mod`` is the niivue ES module. */
   constructor(mod, canvas, data, dataUrl) {
@@ -377,8 +369,8 @@ export class Viewer {
     const mm = pos && nv.canvasToMM(...pos);
     if (!mm) return null;
     const values = [];
-    for (const vol of nv.volumes) {
-      const vox = mm2vox(vol, mm);
+    for (const [index, vol] of nv.volumes.entries()) {
+      const vox = nv.mm2vox(mm, index).map(Math.round);
       if (vox.some((v, i) => v < 0 || v >= vol.dimsRAS[i + 1])) continue;
       values.push({ id: vol.id, value: this.mod.getVoxelValue(vol, ...vox, vol.frame4D), vox });
     }

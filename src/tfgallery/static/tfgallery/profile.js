@@ -634,7 +634,7 @@ function fmt(value) {
 
 function frameLabel(layer) {
   const name = layer.frames?.[layer.frame];
-  // niivue loads the frames that fit in 2 GiB
+  // niivue loads fewer frames when the browser cannot allocate them all
   const rest = layer.nTotal > layer.nFrames ? ` (${layer.nTotal} in the file, too large to load whole)` : '';
   return `${layer.frame + 1}/${layer.nFrames}${name ? `: ${name}` : ''}${rest}`;
 }
