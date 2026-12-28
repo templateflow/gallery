@@ -233,14 +233,13 @@ export class Viewer {
         console.warn(`Frame names of ${file.name}:`, error);
       }
     }
-    if (file.suffix === 'probseg' || file.suffix === 'mask') {
-      const max = vol.globalMax;
-      vol.calMin = file.suffix === 'mask' ? 0.5 : 0.05 * max;
-      vol.calMax = file.suffix === 'mask' ? Math.max(1, max) : max;
+    const max = vol.globalMax;
+    if (file.suffix === 'mask') {
+      vol.calMin = 0.5;
+      vol.calMax = Math.max(1, max);
     }
     // Statistical maps without negative values (e.g. confidence): the zeros stay transparent
-    if (file.suffix === 'statmap' && vol.globalMin >= 0) {
-      const max = vol.globalMax;
+    if (file.suffix === 'probseg' || (file.suffix === 'statmap' && vol.globalMin >= 0)) {
       vol.calMin = 0.05 * max;
       vol.calMax = max;
     }
@@ -343,7 +342,7 @@ export class Viewer {
   /** Show surface data in the colormap and range of their layer; hemispheres share a colorbar. */
   async updateSurfaceData() {
     for (const layer of this.layers.filter((l) => l.kind === 'meshdata' && l.colormap !== 'labels')) {
-      const { obj, colormap, outOfRange, range, parent: { obj: mesh } } = layer;
+      const { obj, colormap, outOfRange, range } = layer;
       const other = this.otherHemisphere(layer);
       const otherRange = other?.range || range;
       const wanted = {
@@ -355,8 +354,7 @@ export class Viewer {
         isColorbarVisible: !other || layer.file.entities.hemi === 'L'
           || !other.opacity || !other.parent.opacity, // hidden: so is its colorbar
       };
-      if (Object.keys(wanted).every((key) => obj[key] === wanted[key])) continue;
-      await this.nv.setMeshLayerProperty(this.nv.meshes.indexOf(mesh), mesh.layers.indexOf(obj), wanted);
+      if (Object.keys(wanted).some((key) => obj[key] !== wanted[key])) await this.setProperties(layer, wanted);
     }
   }
 
@@ -368,28 +366,26 @@ export class Viewer {
       const [left, right] = isLeft ? [layer, pair] : [pair, layer];
       const shift = pair ? hemisphereShift(left.box, right.box) * (isLeft ? -1 : 1) : 0;
       if (shift === layer.shift) continue;
-      const { obj, box } = layer;
-      const { positions } = obj;
+      const { positions } = layer.obj;
       const delta = shift - layer.shift;
       for (let i = 0; i < positions.length; i += 3) positions[i] += delta;
-      obj.extentsMin = [box.min[0] + shift, box.min[1], box.min[2]];
-      obj.extentsMax = [box.max[0] + shift, box.max[1], box.max[2]];
       layer.shift = shift;
-      this.nv.updateMeshPositions(this.nv.meshes.indexOf(obj));
+      this.nv.updateMeshPositions(this.nv.meshes.indexOf(layer.obj), undefined, { isExtentsUpdated: true });
     }
-    this.nv.model._setupPivot3D(); // updateMeshPositions leaves the scene box as it was
+  }
+
+  /** Change the niivue properties of a layer. */
+  setProperties({ kind, obj, parent }, properties) {
+    const { nv } = this;
+    if (kind === 'volume') return nv.setVolume(nv.volumes.indexOf(obj), properties);
+    if (kind === 'mesh') return nv.setMesh(nv.meshes.indexOf(obj), properties);
+    const mesh = parent.obj;
+    return nv.setMeshLayerProperty(nv.meshes.indexOf(mesh), mesh.layers.indexOf(obj), properties);
   }
 
   setOpacity(layer, value) {
     layer.opacity = value;
-    if (layer.kind === 'volume') {
-      this.nv.setVolume(this.nv.volumes.indexOf(layer.obj), { opacity: value });
-    } else if (layer.kind === 'mesh') {
-      this.nv.setMesh(this.nv.meshes.indexOf(layer.obj), { opacity: value });
-    } else if (layer.kind === 'meshdata') {
-      const mesh = layer.parent.obj;
-      this.nv.setMeshLayerProperty(this.nv.meshes.indexOf(mesh), mesh.layers.indexOf(layer.obj), { opacity: value });
-    }
+    this.setProperties(layer, { opacity: value });
     if (layer.kind !== 'volume') this.run(() => this.updateSurfaceData());
     this.emit('state');
   }
@@ -401,7 +397,7 @@ export class Viewer {
       return;
     }
     layer.colormap = name;
-    this.nv.setVolume(this.nv.volumes.indexOf(layer.obj), { colormap: name });
+    this.setProperties(layer, { colormap: name });
     this.emit('state');
   }
 
@@ -425,7 +421,7 @@ export class Viewer {
       return;
     }
     if (layer.kind !== 'volume') return;
-    this.nv.setVolume(this.nv.volumes.indexOf(layer.obj), {
+    this.setProperties(layer, {
       ...(Number.isFinite(min) && { calMin: min }),
       ...(Number.isFinite(max) && { calMax: max }),
     });
