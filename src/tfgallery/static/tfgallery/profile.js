@@ -378,6 +378,7 @@ async function reconcile(before) {
   }
   const loads = swaps.flatMap((s) => [s.twin, ...s.children]).filter((f) => !viewer.has(f.path));
   if (!(await allowed(loads))) return false;
+  const mm = viewer.location?.mm; // removing layers clamps or clears it
   if (loads.length) message(`Loading ${loads.map((f) => shortName(f.name, state.data.id)).join(', ')}…`);
   try {
     for (const { layer, twin, children } of swaps) {
@@ -400,6 +401,7 @@ async function reconcile(before) {
     message(`Could not load ${loads.map((f) => f.name).join(', ')}: ${error.message || error}`);
   }
   if (!viewer.layers.length) await loadDefault();
+  if (mm) viewer.setCrosshair(mm);
   const parts = [];
   if (dropped.length) {
     parts.push(`Removed ${dropped.map(({ layer, want }) => `${displayName(layer.file)} (no ${

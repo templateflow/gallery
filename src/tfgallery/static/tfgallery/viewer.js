@@ -124,7 +124,12 @@ export class Viewer {
 
   /** niivue keeps the crosshair's place in the scene box, which layers resize: keep its mm. */
   layersChanged() {
-    if (this.location && this.layers.length) this.setCrosshair(this.location.mm);
+    if (this.layers.length) {
+      if (this.location) this.setCrosshair(this.location.mm);
+    } else {
+      this.location = null;
+      this.emit('location', null);
+    }
     this.emit('layers');
   }
 
@@ -270,12 +275,7 @@ export class Viewer {
   }
 
   remove(layer) {
-    return this.run(async () => {
-      await this.removeNow(layer);
-      if (this.layers.length) return;
-      this.location = null;
-      this.emit('location', null);
-    });
+    return this.run(() => this.removeNow(layer));
   }
 
   async removeNow(layer) {
@@ -387,13 +387,10 @@ export class Viewer {
         if (!this.layers.includes(layer)) return null;
         const index = this.layers.filter((l) => l.kind === 'volume').indexOf(layer);
         const { opacity, colormap } = layer;
-        const mm = this.location?.mm; // removing the layer may clamp it
         await this.removeNow(layer);
-        const added = await this.addVolume(file, {
+        return await this.addVolume(file, {
           opacity, ...(colormap === 'labels' ? {} : { colormap }), index,
         });
-        if (mm) this.setCrosshair(mm);
-        return added;
       } finally {
         this.pending.delete(file.path);
       }
