@@ -63,6 +63,13 @@ export function hemisphereShift(left, right) {
   return (left.max[0] - right.min[0]) / 2;
 }
 
+/** 2nd to 98th percentile, or null when flat. Zeros (often the medial wall) are left out. */
+export function robustRange(values) {
+  const sorted = values.filter((v) => v !== 0 && Number.isFinite(v)).sort();
+  const [min, max] = [0.02, 0.98].map((q) => sorted[Math.round(q * (sorted.length - 1))]);
+  return min < max ? [min, max] : null;
+}
+
 function surfaceKey({ entities: e = {}, suffix }) {
   return [e.den, e.cohort, e.space, e.desc, suffix].join('|');
 }
@@ -95,6 +102,7 @@ export class Viewer {
       placeholderText: '', // the page shows its own messages over the canvas
       // niivue lists every label of an atlas beside the scene (hundreds, overlapping)
       isLegendVisible: false,
+      isColorbarVisible: true, // not for label tables, nor layers that opt out
     });
   }
 
@@ -165,7 +173,9 @@ export class Viewer {
         const opacity = !isMesh && this.nv.volumes.length ? 0.5 : 1;
         const obj = isMesh
           ? await this.nv.addMesh({ url: file, name: file.name, shaderType: this.shader })
-          : await this.nv.addVolume({ url: file, name: file.name, opacity });
+          : await this.nv.addVolume({
+            url: file, name: file.name, opacity, isColorbarVisible: this.nv.volumes.length > 0,
+          });
         this.layers.push({
           uid: nextUid++, file: null, local: true, kind: isMesh ? 'mesh' : 'volume', obj,
           name: file.name, opacity,
@@ -195,6 +205,7 @@ export class Viewer {
     if (file.suffix === 'dseg' && !labels) style.colormap = 'Random';
     const vol = await this.nv.prepareVolume({
       url: this.url(file), name: file.name, colormap: style.colormap, opacity: style.opacity,
+      isColorbarVisible: file.suffix !== 'mask' && !ANAT.has(file.suffix), // arbitrary units
     });
     const layer = {
       uid: nextUid++, file, kind: 'volume', obj: vol, name: file.name,
@@ -263,13 +274,15 @@ export class Viewer {
     const opacity = options.opacity ?? 0.9;
     const obj = await this.nv.addMeshLayer(this.nv.meshes.indexOf(parent.obj), {
       url: this.url(file), name: file.name, opacity,
-      ...(isLabel ? {} : { colormap, colormapType: this.mod.COLORMAP_TYPE.MIN_TO_MAX }),
+      ...(isLabel ? {} : { colormap, colormapType: this.mod.COLORMAP_TYPE.MIN_TO_MAX,
+        isTransparentBelowCalMin: false }),
     });
     const layer = {
       uid: nextUid++, file, kind: 'meshdata', obj, parent, name: file.name, opacity,
-      colormap: isLabel ? 'labels' : colormap,
+      colormap: isLabel ? 'labels' : colormap, range: isLabel ? null : robustRange(obj.values),
     };
     this.layers.push(layer);
+    await this.shareRanges();
     this.layersChanged();
     return layer;
   }
@@ -291,20 +304,38 @@ export class Viewer {
     }
     this.layers = this.layers.filter((l) => l !== layer);
     if (layer.kind === 'mesh') this.separateHemispheres();
+    await this.shareRanges();
     this.layersChanged();
+  }
+
+  /** The same surface, or surface data, of the other hemisphere. */
+  otherHemisphere(layer) {
+    const other = { L: 'R', R: 'L' }[layer.file?.entities?.hemi];
+    return other && this.layers.find((l) => l.kind === layer.kind && l.file?.entities?.hemi === other
+      && surfaceKey(l.file) === surfaceKey(layer.file));
+  }
+
+  /** Both hemispheres of surface data get the same colour range, and one colorbar. */
+  async shareRanges() {
+    for (const layer of this.layers.filter((l) => l.range)) {
+      const other = this.otherHemisphere(layer);
+      const calMin = Math.min(layer.range[0], other?.range?.[0] ?? Infinity);
+      const calMax = Math.max(layer.range[1], other?.range?.[1] ?? -Infinity);
+      const isColorbarVisible = !other?.range || layer.file.entities.hemi === 'L';
+      const { obj, parent: { obj: mesh } } = layer;
+      if (obj.calMin === calMin && obj.calMax === calMax && obj.isColorbarVisible === isColorbarVisible) continue;
+      await this.nv.setMeshLayerProperty(this.nv.meshes.indexOf(mesh), mesh.layers.indexOf(obj),
+        { calMin, calMax, isColorbarVisible });
+    }
   }
 
   /** Move colliding hemispheres of a surface apart, and back once one is removed. */
   separateHemispheres() {
-    const meshes = this.layers.filter((l) => l.kind === 'mesh' && l.file);
     let moved = false;
-    for (const layer of meshes) {
-      const { hemi } = layer.file.entities || {};
-      const other = { L: 'R', R: 'L' }[hemi];
-      const pair = other && meshes.find((l) => l.file.entities?.hemi === other
-        && surfaceKey(l.file) === surfaceKey(layer.file));
+    for (const layer of this.layers.filter((l) => l.kind === 'mesh' && l.file)) {
+      const pair = this.otherHemisphere(layer);
       const shift = !pair ? 0
-        : hemi === 'L' ? -hemisphereShift(layer.box, pair.box) : hemisphereShift(pair.box, layer.box);
+        : layer.file.entities.hemi === 'L' ? -hemisphereShift(layer.box, pair.box) : hemisphereShift(pair.box, layer.box);
       if (shift === layer.shift) continue;
       const { obj, box } = layer;
       const { positions } = obj;
