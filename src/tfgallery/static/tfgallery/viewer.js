@@ -209,8 +209,8 @@ export class Viewer {
     if (file.lut) {
       try {
         const cmap = await fetchJson(new URL(file.lut, this.dataUrl));
-        labels = new Map(cmap.I.map((index, k) => [index, cmap.labels[k]]));
         style.colormap = this.nv.addColormap(file.lut, cmap);
+        labels = new Map(cmap.I.map((index, k) => [index, cmap.labels[k]]));
       } catch (error) {
         console.warn(`Lookup table of ${file.name}:`, error);
       }
@@ -529,7 +529,7 @@ export class Viewer {
 
   /** World coordinates and layer values under the pointer, or null outside a 2D slice. */
   probe(event) {
-    const { nv } = this;
+    const nv = this.nv;
     const pos = nv.clientToCanvas(event.clientX, event.clientY);
     const mm = pos && nv.canvasToMM(...pos);
     if (!mm) return null;

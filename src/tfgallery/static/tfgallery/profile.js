@@ -720,7 +720,7 @@ function writeHash() {
     const parts = [encodeURIComponent(l.file.path).replace(/~/g, '%7E'), Number(l.opacity.toFixed(2))];
     if (l.kind !== 'mesh' && l.colormap !== 'labels') parts.push(l.colormap);
     else parts.push('');
-    parts.push(l.nFrames > 1 && l.frame ? l.frame : '');
+    parts.push(l.frame || '');
     if (l.kind === 'meshdata' && l.colormap !== 'labels') {
       parts.push(l.outOfRange === 'clamp' ? '' : l.outOfRange, ...(l.isRangeChosen ? l.range : []));
     }
@@ -778,7 +778,7 @@ async function restore(saved) {
       if (!(await allowed([file]))) continue;
       const options = { outOfRange: spec.outOfRange, range: spec.range };
       if (Number.isFinite(spec.opacity)) options.opacity = spec.opacity;
-      if (spec.colormap && file.kind !== 'mesh') options.colormap = spec.colormap;
+      if (spec.colormap && spec.colormap !== 'labels' && file.kind !== 'mesh') options.colormap = spec.colormap;
       await show([file], options);
       const layer = state.viewer.layers.find((l) => l.file && l.file.path === file.path);
       if (layer && spec.frame && layer.nFrames > spec.frame) state.viewer.setFrame(layer, spec.frame);
