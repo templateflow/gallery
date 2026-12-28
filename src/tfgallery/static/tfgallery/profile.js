@@ -699,7 +699,7 @@ function writeHash() {
     if (state.scope[key]) params.set(key, state.scope[key]);
   }
   params.set('view', viewer.view);
-  if (viewer.shader !== 'phong') params.set('shader', viewer.shader);
+  if (viewer.shader !== SHADERS[0]) params.set('shader', viewer.shader);
   const mm = viewer.location?.mm;
   if (mm && viewer.layers.length) {
     params.set('xyz', [mm[0], mm[1], mm[2]].map((v) => v.toFixed(1)).join(','));

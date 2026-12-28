@@ -13,7 +13,8 @@ const VIEWS = {
 export const MESH_PREFERENCE = ['midthickness', 'inflated', 'veryinflated', 'pial', 'white', 'sphere', 'flat'];
 export const COLORMAPS = ['gray', 'bone', 'hot', 'warm', 'cool', 'plasma', 'viridis', 'inferno',
   'red', 'green', 'blue', 'winter'];
-export const SHADERS = ['phong', 'flat', 'harmonics', 'rim', 'crevice', 'matte', 'toon', 'outline'];
+/** The first is the default. */
+export const SHADERS = ['harmonics', 'phong', 'flat', 'rim', 'crevice', 'matte', 'toon', 'outline'];
 
 let nextUid = 1;
 
@@ -50,6 +51,22 @@ export function meshKey(file) {
   return [e.hemi, e.den, e.cohort, e.space].join('|');
 }
 
+/**
+ * How far (mm) to move each hemisphere outwards so that they only touch, given their
+ * ``{ min, max }`` boxes. Anatomical surfaces interlock slightly at the midline (up to 4%
+ * of their width) and must keep their coordinates; inflated ones may share the same space.
+ */
+export function hemisphereShift(left, right) {
+  const overlap = [0, 1, 2].map((i) => Math.min(left.max[i], right.max[i]) - Math.max(left.min[i], right.min[i]));
+  const width = Math.min(left.max[0] - left.min[0], right.max[0] - right.min[0]);
+  if (overlap[0] <= 0.1 * width || overlap[1] <= 0 || overlap[2] <= 0) return 0;
+  return (left.max[0] - right.min[0]) / 2;
+}
+
+function surfaceKey({ entities: e = {}, suffix }) {
+  return [e.den, e.cohort, e.space, e.desc, suffix].join('|');
+}
+
 export class Viewer {
   /** ``mod`` is the niivue ES module. */
   constructor(mod, canvas, data, dataUrl) {
@@ -60,7 +77,7 @@ export class Viewer {
     this.layers = [];
     this.view = 'mpr';
     this.viewChosen = false;
-    this.shader = 'phong';
+    this.shader = SHADERS[0];
     this.location = null;
     this.listeners = new Set();
     // Scene changes run one at a time (niivue's lists are not safe under overlapping
@@ -216,8 +233,12 @@ export class Viewer {
     const obj = await this.nv.addMesh({
       url: this.url(file), name: file.name, color: [0.84, 0.84, 0.84, 1], opacity, shaderType: this.shader,
     });
-    const layer = { uid: nextUid++, file, kind: 'mesh', obj, name: file.name, opacity, colormap: null };
+    const layer = {
+      uid: nextUid++, file, kind: 'mesh', obj, name: file.name, opacity, colormap: null,
+      box: { min: [...obj.extentsMin], max: [...obj.extentsMax] }, shift: 0,
+    };
     this.layers.push(layer);
+    this.separateHemispheres();
     this.defaultView();
     this.layersChanged();
     return layer;
@@ -269,7 +290,35 @@ export class Viewer {
       await this.nv.removeMeshLayer(this.nv.meshes.indexOf(mesh), mesh.layers.indexOf(layer.obj));
     }
     this.layers = this.layers.filter((l) => l !== layer);
+    if (layer.kind === 'mesh') this.separateHemispheres();
     this.layersChanged();
+  }
+
+  /** Move colliding hemispheres of a surface apart, and back once one is removed. */
+  separateHemispheres() {
+    const meshes = this.layers.filter((l) => l.kind === 'mesh' && l.file);
+    let moved = false;
+    for (const layer of meshes) {
+      const { hemi } = layer.file.entities || {};
+      const other = { L: 'R', R: 'L' }[hemi];
+      const pair = other && meshes.find((l) => l.file.entities?.hemi === other
+        && surfaceKey(l.file) === surfaceKey(layer.file));
+      const shift = !pair ? 0
+        : hemi === 'L' ? -hemisphereShift(layer.box, pair.box) : hemisphereShift(pair.box, layer.box);
+      if (shift === layer.shift) continue;
+      const { obj, box } = layer;
+      const { positions } = obj;
+      const delta = shift - layer.shift;
+      for (let i = 0; i < positions.length; i += 3) positions[i] += delta;
+      obj.extentsMin = [box.min[0] + shift, box.min[1], box.min[2]];
+      obj.extentsMax = [box.max[0] + shift, box.max[1], box.max[2]];
+      layer.shift = shift;
+      this.nv.updateMeshPositions(this.nv.meshes.indexOf(obj));
+      moved = true;
+    }
+    if (!moved) return;
+    this.nv.model._setupPivot3D(); // updateMeshPositions leaves the scene box as it was
+    this.nv.drawScene();
   }
 
   setOpacity(layer, value) {
