@@ -1,8 +1,9 @@
 // Template profile page: file panel, niivue viewer, layers, readout, shareable state.
 import { confirmDialog, copyText, el, filesize, fileUrl, niftiInfo, shortName, wireButtons } from './util.js';
-import { COLORMAPS, MESH_PREFERENCE, meshKey, pickGeometry, Viewer } from './viewer.js';
+import { COLORMAPS, MESH_PREFERENCE, meshKey, pickGeometry, SHADERS, Viewer } from './viewer.js';
 
 const MIME = 'application/x-tfgallery-file';
+const OUT_OF_RANGE = { clamp: 'clamp', 'hide-low': 'hide low', hide: 'hide low and high' };
 const VIEWABLE = new Set(['volume', 'mesh', 'meshdata']);
 const PREVIEWABLE = new Set(['table', 'json', 'text']);
 const PREVIEW_MAX = 2 * 1000 ** 2;
@@ -373,11 +374,15 @@ async function reconcile(before) {
       if (value !== undefined && !sameValue(value, layer.file.entities?.[key])) want[key] = value;
     }
     const twin = findTwin(layer.file, want);
-    if (twin) swap.children.push(twin);
-    else dropped.push({ layer, want });
+    if (twin) {
+      const { opacity, colormap, outOfRange } = layer;
+      const range = layer.isRangeChosen ? layer.range : undefined;
+      swap.children.push({ twin, opacity, colormap, outOfRange, range });
+    } else dropped.push({ layer, want });
   }
-  const loads = swaps.flatMap((s) => [s.twin, ...s.children]).filter((f) => !viewer.has(f.path));
+  const loads = swaps.flatMap((s) => [s.twin, ...s.children.map((c) => c.twin)]).filter((f) => !viewer.has(f.path));
   if (!(await allowed(loads))) return false;
+  const mm = viewer.location?.mm; // removing layers clamps or clears it
   if (loads.length) message(`Loading ${loads.map((f) => shortName(f.name, state.data.id)).join(', ')}…`);
   try {
     for (const { layer, twin, children } of swaps) {
@@ -388,7 +393,7 @@ async function reconcile(before) {
         const { opacity } = layer;
         await viewer.remove(layer);
         await viewer.add(twin, { opacity });
-        for (const child of children) await viewer.add(child);
+        for (const { twin: file, ...style } of children) await viewer.add(file, style);
       }
     }
     for (const { layer } of dropped) {
@@ -400,6 +405,7 @@ async function reconcile(before) {
     message(`Could not load ${loads.map((f) => f.name).join(', ')}: ${error.message || error}`);
   }
   if (!viewer.layers.length) await loadDefault();
+  if (mm) viewer.setCrosshair(mm);
   const parts = [];
   if (dropped.length) {
     parts.push(`Removed ${dropped.map(({ layer, want }) => `${displayName(layer.file)} (no ${
@@ -505,19 +511,26 @@ function onViewerEvent(type, payload) {
     refreshAtlasCards();
     updateLicense();
   }
+  if (type === 'state') updateSurfaceControls();
   if (type === 'location') renderReadout(payload);
-  if (type === 'state') syncToolbar();
+  if (type !== 'location') syncToolbar();
   scheduleHash();
 }
 
 function syncToolbar() {
   root.querySelector('[data-view-select]').value = state.viewer.view;
+  const shader = root.querySelector('[data-shader-select]');
+  shader.value = state.viewer.shader;
+  shader.parentElement.hidden = !state.viewer.layers.some((l) => l.kind === 'mesh');
 }
 
 function wireToolbar() {
   root.querySelector('[data-view-select]').addEventListener('change', (event) => {
     state.viewer.setView(event.target.value);
   });
+  const shader = root.querySelector('[data-shader-select]');
+  shader.replaceChildren(...SHADERS.map((name) => el('option', { value: name }, name)));
+  shader.addEventListener('change', () => state.viewer.setShader(shader.value));
   root.querySelector('.tfg-toolbar').addEventListener('click', (event) => {
     const share = event.target.closest('[data-action="share"]');
     if (share) {
@@ -526,7 +539,8 @@ function wireToolbar() {
     }
   });
   root.querySelector('[data-action="copy-coords"]').addEventListener('click', (event) => {
-    const mm = state.viewer.location?.mm;
+    const { location } = state.viewer;
+    const mm = location?.surface?.mm || location?.mm;
     if (mm) copyText(`${mm[0].toFixed(1)} ${mm[1].toFixed(1)} ${mm[2].toFixed(1)}`, event.currentTarget);
   });
 }
@@ -543,8 +557,10 @@ function renderReadout(location) {
     root.querySelector('[data-action="copy-coords"]').hidden = true;
     return;
   }
-  const [x, y, z] = location.mm;
-  const vox = location.vox ? ` · voxel ${Array.from(location.vox).join(', ')}` : '';
+  const { surface } = location;
+  const [x, y, z] = surface?.mm || location.mm;
+  const vox = (location.vox ? ` · voxel ${Array.from(location.vox).join(', ')}` : '')
+    + (surface ? ` · vertex ${surface.vertex}` : '');
   coords.replaceChildren(
     el('span', { class: 'tfg-readout__kind' }, location.pointer ? 'Pointer' : 'Crosshair'),
     ` x ${x.toFixed(1)}, y ${y.toFixed(1)}, z ${z.toFixed(1)} mm${vox}`);
@@ -582,20 +598,27 @@ function buildLayers(list) {
     controls.push(el('label', { class: 'tfg-ctl' }, 'Opacity ',
       el('input', { type: 'range', min: '0', max: '1', step: '0.05', value: String(layer.opacity),
         dataset: { uid: layer.uid, ctl: 'opacity' } })));
-    if (layer.kind === 'volume' && layer.colormap !== 'labels') {
+    if (layer.kind !== 'mesh' && layer.colormap !== 'labels') {
       const cmaps = COLORMAPS.includes(layer.colormap) ? COLORMAPS : [layer.colormap, ...COLORMAPS];
       controls.push(el('label', { class: 'tfg-ctl' }, 'Colormap ',
         el('select', { dataset: { uid: layer.uid, ctl: 'colormap' } },
           cmaps.map((c) => el('option', { value: c, selected: c === layer.colormap }, c)))));
       controls.push(el('span', { class: 'tfg-ctl' }, 'Range ',
-        el('input', { type: 'number', step: 'any', value: fmt(layer.obj.cal_min), 'aria-label': 'Minimum',
+        el('input', { type: 'number', step: 'any', value: fmt(layer.obj.calMin), 'aria-label': 'Minimum',
           dataset: { uid: layer.uid, ctl: 'min' } }),
-        el('input', { type: 'number', step: 'any', value: fmt(layer.obj.cal_max), 'aria-label': 'Maximum',
+        el('input', { type: 'number', step: 'any', value: fmt(layer.obj.calMax), 'aria-label': 'Maximum',
           dataset: { uid: layer.uid, ctl: 'max' } })));
+      if (layer.kind === 'meshdata') {
+        controls.push(el('label', { class: 'tfg-ctl' }, 'Out of range ',
+          el('select', { dataset: { uid: layer.uid, ctl: 'outOfRange' } },
+            Object.entries(OUT_OF_RANGE).map(([value, text]) => el('option',
+              { value, selected: value === layer.outOfRange }, text)))));
+      }
     }
-    if (layer.kind === 'volume' && layer.nFrames > 1) {
+    if (layer.kind === 'volume' && (layer.nFrames > 1 || layer.nTotal > layer.nFrames)) {
       controls.push(el('label', { class: 'tfg-ctl tfg-ctl--wide' }, 'Frame ',
         el('input', { type: 'range', min: '0', max: String(layer.nFrames - 1), step: '1', value: String(layer.frame),
+          disabled: layer.nFrames === 1,
           dataset: { uid: layer.uid, ctl: 'frame' } }),
         el('output', { class: 'tfg-frame-name' }, frameLabel(layer))));
     }
@@ -621,6 +644,18 @@ function buildLayers(list) {
   }));
 }
 
+/** An edit of surface data changes both hemispheres. In place: a rebuild would lose a click under way. */
+function updateSurfaceControls() {
+  for (const { uid, kind, colormap, outOfRange, obj } of state.viewer.layers) {
+    if (kind !== 'meshdata') continue;
+    const values = { colormap, outOfRange, min: fmt(obj.calMin), max: fmt(obj.calMax) };
+    for (const [ctl, value] of Object.entries(values)) {
+      const control = root.querySelector(`.tfg-layers__list [data-uid="${uid}"][data-ctl="${ctl}"]`);
+      if (control && control !== document.activeElement) control.value = value;
+    }
+  }
+}
+
 function fmt(value) {
   if (value === undefined || value === null || !Number.isFinite(value)) return '';
   return String(Number(value.toPrecision(4)));
@@ -628,7 +663,9 @@ function fmt(value) {
 
 function frameLabel(layer) {
   const name = layer.frames?.[layer.frame];
-  return `${layer.frame + 1}/${layer.nFrames}${name ? `: ${name}` : ''}`;
+  // niivue loads fewer frames when the browser cannot allocate them all
+  const rest = layer.nTotal > layer.nFrames ? ` (${layer.nTotal} in the file, too large to load whole)` : '';
+  return `${layer.frame + 1}/${layer.nFrames}${name ? `: ${name}` : ''}${rest}`;
 }
 
 function wireLayers() {
@@ -650,6 +687,7 @@ function wireLayers() {
     if (!layer) return;
     const { ctl } = event.target.dataset;
     if (ctl === 'colormap') state.viewer.setColormap(layer, event.target.value);
+    if (ctl === 'outOfRange') state.viewer.setSurfaceData(layer, { outOfRange: event.target.value });
     if (ctl === 'min') state.viewer.setRange(layer, Number(event.target.value), NaN);
     if (ctl === 'max') state.viewer.setRange(layer, NaN, Number(event.target.value));
   });
@@ -680,9 +718,12 @@ function writeHash() {
   const layers = viewer.layers.filter((l) => l.file).map((l) => {
     // encodeURIComponent leaves '~' alone: escape it, it separates the fields
     const parts = [encodeURIComponent(l.file.path).replace(/~/g, '%7E'), Number(l.opacity.toFixed(2))];
-    if (l.kind === 'volume' && l.colormap !== 'labels') parts.push(l.colormap);
+    if (l.kind !== 'mesh' && l.colormap !== 'labels') parts.push(l.colormap);
     else parts.push('');
-    if (l.nFrames > 1 && l.frame) parts.push(l.frame);
+    parts.push(l.frame || '');
+    if (l.kind === 'meshdata' && l.colormap !== 'labels') {
+      parts.push(l.outOfRange === 'clamp' ? '' : l.outOfRange, ...(l.isRangeChosen ? l.range : []));
+    }
     return parts.join('~').replace(/~+$/, '');
   });
   const params = new URLSearchParams();
@@ -690,8 +731,9 @@ function writeHash() {
     if (state.scope[key]) params.set(key, state.scope[key]);
   }
   params.set('view', viewer.view);
+  if (viewer.shader !== SHADERS[0]) params.set('shader', viewer.shader);
   const mm = viewer.location?.mm;
-  if (mm && viewer.nv.volumes.length) {
+  if (mm && viewer.layers.length) {
     params.set('xyz', [mm[0], mm[1], mm[2]].map((v) => v.toFixed(1)).join(','));
   }
   // Paths are percent-encoded, so ',' and '~' are safe separators
@@ -705,7 +747,8 @@ function parseHash() {
   const params = new URLSearchParams(hash.replace(/&layers=.*$/, ''));
   const raw = hash.match(/(?:^|&)layers=([^&]*)/)?.[1] || '';
   const layers = raw.split(',').filter(Boolean).flatMap((item) => {
-    const [path, opacity, colormap, frame] = item.split('~');
+    const [path, opacity, colormap, frame, outOfRange, min, max] = item.split('~');
+    const range = [min, max].map(parseFloat);
     let decoded;
     try {
       decoded = decodeURIComponent(path);
@@ -713,11 +756,14 @@ function parseHash() {
       return []; // malformed link (e.g. truncated when pasted): skip that layer
     }
     return [{ path: decoded, opacity: opacity === undefined ? undefined : Number(opacity),
-      colormap: colormap || undefined, frame: frame ? Number(frame) : 0 }];
+      colormap: colormap || undefined, frame: frame ? Number(frame) : 0,
+      outOfRange: Object.hasOwn(OUT_OF_RANGE, outOfRange) ? outOfRange : undefined,
+      range: range.every(Number.isFinite) ? range : undefined }];
   });
   const xyz = params.get('xyz')?.split(',').map(Number);
   return {
-    view: params.get('view'), xyz: xyz && xyz.length === 3 && xyz.every(Number.isFinite) ? xyz : null, layers,
+    view: params.get('view'), shader: params.get('shader'),
+    xyz: xyz && xyz.length === 3 && xyz.every(Number.isFinite) ? xyz : null, layers,
     cohort: params.get('cohort'), res: params.get('res'), den: params.get('den'),
   };
 }
@@ -730,13 +776,14 @@ async function restore(saved) {
       if (!file || !VIEWABLE.has(file.kind) || state.viewer.has(file.path)) continue;
       if (compat(file, reference()).state === 'off') continue;
       if (!(await allowed([file]))) continue;
-      const options = {};
+      const options = { outOfRange: spec.outOfRange, range: spec.range };
       if (Number.isFinite(spec.opacity)) options.opacity = spec.opacity;
-      if (spec.colormap && file.kind === 'volume') options.colormap = spec.colormap;
+      if (spec.colormap && spec.colormap !== 'labels' && file.kind !== 'mesh') options.colormap = spec.colormap;
       await show([file], options);
       const layer = state.viewer.layers.find((l) => l.file && l.file.path === file.path);
       if (layer && spec.frame && layer.nFrames > spec.frame) state.viewer.setFrame(layer, spec.frame);
     }
+    if (saved.shader) state.viewer.setShader(saved.shader);
     if (saved.view) state.viewer.setView(saved.view);
     if (saved.xyz) state.viewer.setCrosshair(saved.xyz);
   } finally {

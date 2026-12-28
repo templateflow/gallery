@@ -147,11 +147,9 @@ def parse_table(text: str) -> list[dict[str, Any]] | None:
 
 
 def colormap(entries: list[dict[str, Any]]) -> dict[str, list]:
-    """A niivue ``ColorMap`` (``R, G, B, A, I, labels``) for ``NVImage.setColormapLabel``.
+    """A niivue ``ColorMap`` (``R, G, B, A, I, labels``) for ``NiiVue.addColormap``.
 
-    Index 0 and background-like labels are transparent. Index 0 is always present:
-    niivue clamps values below the table's first index to its first colour, which would
-    paint the whole background.
+    Index 0 (always present) and background-like labels are transparent.
     """
     if not any(e['index'] == 0 for e in entries):
         entries = [{'index': 0, 'name': '', 'color': (0, 0, 0)}, *entries]
