@@ -270,7 +270,7 @@ export class Viewer {
       parent = await this.addMesh(geometry);
     }
     const isLabel = file.ext === '.label.gii';
-    const colormap = file.suffix === 'sulc' ? 'gray' : 'warm';
+    const colormap = file.suffix === 'sulc' ? 'gray' : 'viridis';
     const opacity = options.opacity ?? 0.9;
     const obj = await this.nv.addMeshLayer(this.nv.meshes.indexOf(parent.obj), {
       url: this.url(file), name: file.name, opacity,
