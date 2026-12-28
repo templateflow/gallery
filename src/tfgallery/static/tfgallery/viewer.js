@@ -384,8 +384,13 @@ export class Viewer {
   }
 
   setOpacity(layer, value) {
+    const isToggled = !layer.opacity !== !value;
     layer.opacity = value;
     this.setProperties(layer, { opacity: value });
+    if (isToggled && layer.kind === 'mesh' && this.location) { // only visible surfaces are read
+      this.location.surface = this.nearestVertex(this.location.mm);
+      this.emit('location', this.location);
+    }
     if (layer.kind !== 'volume') this.run(() => this.updateSurfaceData());
     this.emit('state');
   }
