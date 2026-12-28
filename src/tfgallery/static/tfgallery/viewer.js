@@ -56,7 +56,7 @@ export function meshKey(file) {
  * ``{ min, max }`` boxes. Anatomical surfaces interlock slightly at the midline (up to 4%
  * of their width) and must keep their coordinates; inflated ones may share the same space.
  */
-export function hemisphereShift(left, right) {
+function hemisphereShift(left, right) {
   const overlap = [0, 1, 2].map((i) => Math.min(left.max[i], right.max[i]) - Math.max(left.min[i], right.min[i]));
   const width = Math.min(left.max[0] - left.min[0], right.max[0] - right.min[0]);
   if (overlap[0] <= 0.1 * width || overlap[1] <= 0 || overlap[2] <= 0) return 0;
@@ -64,14 +64,10 @@ export function hemisphereShift(left, right) {
 }
 
 /** 2nd to 98th percentile, or null when flat. Zeros (often the medial wall) are left out. */
-export function robustRange(values) {
+function robustRange(values) {
   const sorted = values.filter((v) => v !== 0 && Number.isFinite(v)).sort();
   const [min, max] = [0.02, 0.98].map((q) => sorted[Math.round(q * (sorted.length - 1))]);
   return min < max ? [min, max] : null;
-}
-
-function surfaceKey({ entities: e = {}, suffix }) {
-  return [e.den, e.cohort, e.space, e.desc, suffix].join('|');
 }
 
 export class Viewer {
@@ -168,23 +164,27 @@ export class Viewer {
   /** Add files from the user's computer on top of the scene. */
   addLocal(files) {
     return this.run(async () => {
-      for (const file of files) {
-        const isMesh = this.nv.meshExtensions.includes(file.name.replace(/\.gz$/i, '').split('.').pop().toUpperCase());
-        const opacity = !isMesh && this.nv.volumes.length ? 0.5 : 1;
-        const obj = isMesh
-          ? await this.nv.addMesh({ url: file, name: file.name, shaderType: this.shader })
-          : await this.nv.addVolume({
-            url: file, name: file.name, opacity, isColorbarVisible: this.nv.volumes.length > 0,
+      try {
+        for (const file of files) {
+          const ext = file.name.replace(/\.gz$/i, '').split('.').pop().toUpperCase();
+          const isMesh = this.nv.meshExtensions.includes(ext);
+          const opacity = !isMesh && this.nv.volumes.length ? 0.5 : 1;
+          const obj = isMesh
+            ? await this.nv.addMesh({ url: file, name: file.name, shaderType: this.shader })
+            : await this.nv.addVolume({
+              url: file, name: file.name, opacity, isColorbarVisible: this.nv.volumes.length > 0,
+            });
+          this.layers.push({
+            uid: nextUid++, file: null, local: true, kind: isMesh ? 'mesh' : 'volume', obj,
+            name: file.name, opacity,
+            colormap: isMesh ? null : (obj.colormapLabel ? 'labels' : obj.colormap.toLowerCase()),
+            nFrames: obj.nFrame4D || 1, nTotal: obj.nTotalFrame4D, frame: 0,
           });
-        this.layers.push({
-          uid: nextUid++, file: null, local: true, kind: isMesh ? 'mesh' : 'volume', obj,
-          name: file.name, opacity,
-          colormap: isMesh ? null : (obj.colormapLabel ? 'labels' : obj.colormap.toLowerCase()),
-          nFrames: obj.nFrame4D || 1, nTotal: obj.nTotalFrame4D, frame: 0,
-        });
+        }
+      } finally { // some files may have loaded before one failed
+        if (this.layers.length) this.defaultView();
+        this.layersChanged();
       }
-      this.defaultView();
-      this.layersChanged();
     });
   }
 
@@ -249,6 +249,9 @@ export class Viewer {
     const obj = await this.nv.addMesh({
       url: this.url(file), name: file.name, color: [0.84, 0.84, 0.84, 1], opacity, shaderType: this.shader,
     });
+    if (obj.shaderType !== this.shader) { // changed during the load
+      await this.nv.setMesh(this.nv.meshes.indexOf(obj), { shaderType: this.shader });
+    }
     const layer = {
       uid: nextUid++, file, kind: 'mesh', obj, name: file.name, opacity, colormap: null,
       box: { min: [...obj.extentsMin], max: [...obj.extentsMax] }, shift: 0,
@@ -309,21 +312,23 @@ export class Viewer {
   }
 
   /** The same surface, or surface data, of the other hemisphere. */
-  otherHemisphere(layer) {
-    const other = { L: 'R', R: 'L' }[layer.file?.entities?.hemi];
-    return other && this.layers.find((l) => l.kind === layer.kind && l.file?.entities?.hemi === other
-      && surfaceKey(l.file) === surfaceKey(layer.file));
+  otherHemisphere({ file: { name } }) {
+    const other = name.replace(/hemi-[LR]/, (hemi) => (hemi === 'hemi-L' ? 'hemi-R' : 'hemi-L'));
+    return other === name ? undefined : this.layers.find((l) => l.file?.name === other);
   }
 
   /** Both hemispheres of surface data get the same colour range, and one colorbar. */
   async shareRanges() {
     for (const layer of this.layers.filter((l) => l.range)) {
       const other = this.otherHemisphere(layer);
-      const calMin = Math.min(layer.range[0], other?.range?.[0] ?? Infinity);
-      const calMax = Math.max(layer.range[1], other?.range?.[1] ?? -Infinity);
-      const isColorbarVisible = !other?.range || layer.file.entities.hemi === 'L';
+      const range = other?.range || layer.range;
+      const calMin = Math.min(layer.range[0], range[0]);
+      const calMax = Math.max(layer.range[1], range[1]);
+      const isColorbarVisible = range === layer.range || layer.file.entities.hemi === 'L'
+        || !other.opacity || !other.parent.opacity; // hidden: so is its colorbar
       const { obj, parent: { obj: mesh } } = layer;
-      if (obj.calMin === calMin && obj.calMax === calMax && obj.isColorbarVisible === isColorbarVisible) continue;
+      if (obj.calMin === calMin && obj.calMax === calMax
+        && obj.isColorbarVisible === isColorbarVisible) continue;
       await this.nv.setMeshLayerProperty(this.nv.meshes.indexOf(mesh), mesh.layers.indexOf(obj),
         { calMin, calMax, isColorbarVisible });
     }
@@ -331,11 +336,11 @@ export class Viewer {
 
   /** Move colliding hemispheres of a surface apart, and back once one is removed. */
   separateHemispheres() {
-    let moved = false;
     for (const layer of this.layers.filter((l) => l.kind === 'mesh' && l.file)) {
       const pair = this.otherHemisphere(layer);
-      const shift = !pair ? 0
-        : layer.file.entities.hemi === 'L' ? -hemisphereShift(layer.box, pair.box) : hemisphereShift(pair.box, layer.box);
+      const isLeft = layer.file.name.includes('hemi-L');
+      const [left, right] = isLeft ? [layer, pair] : [pair, layer];
+      const shift = pair ? hemisphereShift(left.box, right.box) * (isLeft ? -1 : 1) : 0;
       if (shift === layer.shift) continue;
       const { obj, box } = layer;
       const { positions } = obj;
@@ -345,11 +350,8 @@ export class Viewer {
       obj.extentsMax = [box.max[0] + shift, box.max[1], box.max[2]];
       layer.shift = shift;
       this.nv.updateMeshPositions(this.nv.meshes.indexOf(obj));
-      moved = true;
     }
-    if (!moved) return;
     this.nv.model._setupPivot3D(); // updateMeshPositions leaves the scene box as it was
-    this.nv.drawScene();
   }
 
   setOpacity(layer, value) {
@@ -362,6 +364,7 @@ export class Viewer {
       const mesh = layer.parent.obj;
       this.nv.setMeshLayerProperty(this.nv.meshes.indexOf(mesh), mesh.layers.indexOf(layer.obj), { opacity: value });
     }
+    if (layer.kind !== 'volume') this.run(() => this.shareRanges());
     this.emit('state');
   }
 
