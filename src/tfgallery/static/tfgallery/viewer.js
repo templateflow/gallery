@@ -105,9 +105,18 @@ export class Viewer {
   async init() {
     await this.nv.attachToCanvas(this.canvas);
     this.nv.addEventListener('locationChange', ({ detail }) => {
-      // Surfaces alone have no voxels
-      this.location = this.nv.volumes.length ? detail : { ...detail, vox: null };
+      this.location = {
+        ...detail,
+        vox: this.nv.volumes.length ? detail.vox : null, // surfaces alone have no voxels
+        surface: this.nearestVertex(detail.mm),
+      };
       this.emit('location', this.location);
+    });
+    let down = null;
+    this.canvas.addEventListener('pointerdown', (event) => { down = event; });
+    this.canvas.addEventListener('click', (event) => {
+      const isDrag = Math.hypot(event.clientX - down?.clientX, event.clientY - down?.clientY) > 4;
+      if (!isDrag) this.pickSurface(event);
     });
   }
 
@@ -170,7 +179,7 @@ export class Viewer {
           const isMesh = this.nv.meshExtensions.includes(ext);
           const opacity = !isMesh && this.nv.volumes.length ? 0.5 : 1;
           const obj = isMesh
-            ? await this.nv.addMesh({ url: file, name: file.name, shaderType: this.shader })
+            ? await this.addShadedMesh({ url: file, name: file.name })
             : await this.nv.addVolume({
               url: file, name: file.name, opacity, isColorbarVisible: this.nv.volumes.length > 0,
             });
@@ -244,14 +253,19 @@ export class Viewer {
     return layer;
   }
 
-  async addMesh(file, options = {}) {
-    const opacity = options.opacity ?? 1;
-    const obj = await this.nv.addMesh({
-      url: this.url(file), name: file.name, color: [0.84, 0.84, 0.84, 1], opacity, shaderType: this.shader,
-    });
+  async addShadedMesh(options) {
+    const obj = await this.nv.addMesh({ ...options, shaderType: this.shader });
     if (obj.shaderType !== this.shader) { // changed during the load
       await this.nv.setMesh(this.nv.meshes.indexOf(obj), { shaderType: this.shader });
     }
+    return obj;
+  }
+
+  async addMesh(file, options = {}) {
+    const opacity = options.opacity ?? 1;
+    const obj = await this.addShadedMesh({
+      url: this.url(file), name: file.name, color: [0.84, 0.84, 0.84, 1], opacity,
+    });
     const layer = {
       uid: nextUid++, file, kind: 'mesh', obj, name: file.name, opacity, colormap: null,
       box: { min: [...obj.extentsMin], max: [...obj.extentsMax] }, shift: 0,
@@ -273,7 +287,8 @@ export class Viewer {
       parent = await this.addMesh(geometry);
     }
     const isLabel = file.ext === '.label.gii';
-    const colormap = file.suffix === 'sulc' ? 'gray' : 'viridis';
+    const other = this.otherHemisphere({ file });
+    const colormap = options.colormap ?? other?.colormap ?? (file.suffix === 'sulc' ? 'gray' : 'viridis');
     const opacity = options.opacity ?? 0.9;
     const obj = await this.nv.addMeshLayer(this.nv.meshes.indexOf(parent.obj), {
       url: this.url(file), name: file.name, opacity,
@@ -282,10 +297,11 @@ export class Viewer {
     });
     const layer = {
       uid: nextUid++, file, kind: 'meshdata', obj, parent, name: file.name, opacity,
-      colormap: isLabel ? 'labels' : colormap, range: isLabel ? null : robustRange(obj.values),
+      colormap: isLabel ? 'labels' : colormap, isRangeChosen: Boolean(other?.isRangeChosen),
+      range: other?.isRangeChosen ? other.range : robustRange(obj.values) || [obj.calMin, obj.calMax],
     };
     this.layers.push(layer);
-    await this.shareRanges();
+    await this.updateSurfaceData();
     this.layersChanged();
     return layer;
   }
@@ -307,7 +323,7 @@ export class Viewer {
     }
     this.layers = this.layers.filter((l) => l !== layer);
     if (layer.kind === 'mesh') this.separateHemispheres();
-    await this.shareRanges();
+    await this.updateSurfaceData();
     this.layersChanged();
   }
 
@@ -317,20 +333,21 @@ export class Viewer {
     return other === name ? undefined : this.layers.find((l) => l.file?.name === other);
   }
 
-  /** Both hemispheres of surface data get the same colour range, and one colorbar. */
-  async shareRanges() {
-    for (const layer of this.layers.filter((l) => l.range)) {
+  /** Show surface data in the colormap and range of their layer; hemispheres share a colorbar. */
+  async updateSurfaceData() {
+    for (const layer of this.layers.filter((l) => l.kind === 'meshdata' && l.colormap !== 'labels')) {
+      const { obj, colormap, range, parent: { obj: mesh } } = layer;
       const other = this.otherHemisphere(layer);
-      const range = other?.range || layer.range;
-      const calMin = Math.min(layer.range[0], range[0]);
-      const calMax = Math.max(layer.range[1], range[1]);
-      const isColorbarVisible = range === layer.range || layer.file.entities.hemi === 'L'
-        || !other.opacity || !other.parent.opacity; // hidden: so is its colorbar
-      const { obj, parent: { obj: mesh } } = layer;
-      if (obj.calMin === calMin && obj.calMax === calMax
-        && obj.isColorbarVisible === isColorbarVisible) continue;
-      await this.nv.setMeshLayerProperty(this.nv.meshes.indexOf(mesh), mesh.layers.indexOf(obj),
-        { calMin, calMax, isColorbarVisible });
+      const otherRange = other?.range || range;
+      const wanted = {
+        colormap,
+        calMin: Math.min(range[0], otherRange[0]),
+        calMax: Math.max(range[1], otherRange[1]),
+        isColorbarVisible: !other || layer.file.entities.hemi === 'L'
+          || !other.opacity || !other.parent.opacity, // hidden: so is its colorbar
+      };
+      if (Object.keys(wanted).every((key) => obj[key] === wanted[key])) continue;
+      await this.nv.setMeshLayerProperty(this.nv.meshes.indexOf(mesh), mesh.layers.indexOf(obj), wanted);
     }
   }
 
@@ -364,18 +381,36 @@ export class Viewer {
       const mesh = layer.parent.obj;
       this.nv.setMeshLayerProperty(this.nv.meshes.indexOf(mesh), mesh.layers.indexOf(layer.obj), { opacity: value });
     }
-    if (layer.kind !== 'volume') this.run(() => this.shareRanges());
+    if (layer.kind !== 'volume') this.run(() => this.updateSurfaceData());
     this.emit('state');
   }
 
   setColormap(layer, name) {
-    if (layer.kind !== 'volume' || layer.colormap === 'labels') return;
+    if (layer.kind === 'mesh' || layer.colormap === 'labels') return;
+    if (layer.kind === 'meshdata') {
+      this.setSurfaceData(layer, { colormap: name });
+      return;
+    }
     layer.colormap = name;
     this.nv.setVolume(this.nv.volumes.indexOf(layer.obj), { colormap: name });
     this.emit('state');
   }
 
+  /** Change how surface data are shown, on both hemispheres. */
+  setSurfaceData(layer, change) {
+    return this.run(async () => {
+      for (const l of [layer, this.otherHemisphere(layer)]) if (l) Object.assign(l, change);
+      await this.updateSurfaceData();
+      this.emit('layers');
+    });
+  }
+
   setRange(layer, min, max) {
+    if (layer.kind === 'meshdata') {
+      const { calMin, calMax } = layer.obj;
+      const range = [Number.isFinite(min) ? min : calMin, Number.isFinite(max) ? max : calMax];
+      this.setSurfaceData(layer, { range, isRangeChosen: true });
+    }
     if (layer.kind !== 'volume') return;
     this.nv.setVolume(this.nv.volumes.indexOf(layer.obj), {
       ...(Number.isFinite(min) && { calMin: min }),
@@ -452,6 +487,32 @@ export class Viewer {
     this.emit('state');
   }
 
+  /** Move the crosshair to the surface clicked in the 3D view. */
+  async pickSurface(event) {
+    const { nv } = this;
+    const pos = nv.meshes.length && nv.clientToCanvas(event.clientX, event.clientY);
+    if (pos && nv.hitTest(...pos)?.isRender) await nv.pickAt(...pos, { moveCrosshair: true });
+  }
+
+  /** The visible vertex nearest to a point, or null when none is within 5 mm. */
+  nearestVertex([x, y, z]) {
+    let best = 25; // mm²: vertices of the coarsest spheres (3k) are about 8 mm apart
+    let found = null;
+    for (const layer of this.layers) {
+      if (layer.kind !== 'mesh' || !layer.opacity) continue;
+      const { positions } = layer.obj;
+      for (let i = 0; i < positions.length; i += 3) {
+        const distance = (positions[i] - x) ** 2 + (positions[i + 1] - y) ** 2 + (positions[i + 2] - z) ** 2;
+        if (distance < best) {
+          best = distance;
+          found = { layer, vertex: i / 3 };
+        }
+      }
+    }
+    // Separated hemispheres: coordinates as in the file
+    return found && { ...found, mm: [x - (found.layer.shift || 0), y, z] };
+  }
+
   /** Place the crosshair at world coordinates (mm). */
   setCrosshair(mm) {
     if (this.layers.length) this.nv.setCrosshairPos(mm);
@@ -472,7 +533,7 @@ export class Viewer {
     return { mm, vox: values[0]?.vox, values, pointer: true };
   }
 
-  /** Values under the crosshair, with label names for segmentations. */
+  /** Values under the crosshair, with label names for segmentations and surface atlases. */
   values(location) {
     const out = [];
     for (const item of location?.values || []) {
@@ -485,6 +546,12 @@ export class Viewer {
         label = layer.frames[layer.frame] ?? null;
       }
       out.push({ layer, value: item.value, label });
+    }
+    const { surface } = location || {};
+    for (const layer of surface ? this.layers.filter((l) => l.parent === surface.layer) : []) {
+      const value = layer.obj.values[surface.vertex];
+      const table = layer.obj.colormapLabel;
+      out.push({ layer, value, label: table?.labels?.[value - table.min] ?? null });
     }
     return out;
   }

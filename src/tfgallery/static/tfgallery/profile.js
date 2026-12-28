@@ -373,10 +373,10 @@ async function reconcile(before) {
       if (value !== undefined && !sameValue(value, layer.file.entities?.[key])) want[key] = value;
     }
     const twin = findTwin(layer.file, want);
-    if (twin) swap.children.push(twin);
+    if (twin) swap.children.push({ twin, opacity: layer.opacity, colormap: layer.colormap });
     else dropped.push({ layer, want });
   }
-  const loads = swaps.flatMap((s) => [s.twin, ...s.children]).filter((f) => !viewer.has(f.path));
+  const loads = swaps.flatMap((s) => [s.twin, ...s.children.map((c) => c.twin)]).filter((f) => !viewer.has(f.path));
   if (!(await allowed(loads))) return false;
   const mm = viewer.location?.mm; // removing layers clamps or clears it
   if (loads.length) message(`Loading ${loads.map((f) => shortName(f.name, state.data.id)).join(', ')}…`);
@@ -389,7 +389,7 @@ async function reconcile(before) {
         const { opacity } = layer;
         await viewer.remove(layer);
         await viewer.add(twin, { opacity });
-        for (const child of children) await viewer.add(child);
+        for (const { twin: file, ...style } of children) await viewer.add(file, style);
       }
     }
     for (const { layer } of dropped) {
@@ -534,7 +534,8 @@ function wireToolbar() {
     }
   });
   root.querySelector('[data-action="copy-coords"]').addEventListener('click', (event) => {
-    const mm = state.viewer.location?.mm;
+    const { location } = state.viewer;
+    const mm = location?.surface?.mm || location?.mm;
     if (mm) copyText(`${mm[0].toFixed(1)} ${mm[1].toFixed(1)} ${mm[2].toFixed(1)}`, event.currentTarget);
   });
 }
@@ -551,8 +552,10 @@ function renderReadout(location) {
     root.querySelector('[data-action="copy-coords"]').hidden = true;
     return;
   }
-  const [x, y, z] = location.mm;
-  const vox = location.vox ? ` · voxel ${Array.from(location.vox).join(', ')}` : '';
+  const { surface } = location;
+  const [x, y, z] = surface?.mm || location.mm;
+  const vox = (location.vox ? ` · voxel ${Array.from(location.vox).join(', ')}` : '')
+    + (surface ? ` · vertex ${surface.vertex}` : '');
   coords.replaceChildren(
     el('span', { class: 'tfg-readout__kind' }, location.pointer ? 'Pointer' : 'Crosshair'),
     ` x ${x.toFixed(1)}, y ${y.toFixed(1)}, z ${z.toFixed(1)} mm${vox}`);
@@ -590,7 +593,7 @@ function buildLayers(list) {
     controls.push(el('label', { class: 'tfg-ctl' }, 'Opacity ',
       el('input', { type: 'range', min: '0', max: '1', step: '0.05', value: String(layer.opacity),
         dataset: { uid: layer.uid, ctl: 'opacity' } })));
-    if (layer.kind === 'volume' && layer.colormap !== 'labels') {
+    if (layer.kind !== 'mesh' && layer.colormap !== 'labels') {
       const cmaps = COLORMAPS.includes(layer.colormap) ? COLORMAPS : [layer.colormap, ...COLORMAPS];
       controls.push(el('label', { class: 'tfg-ctl' }, 'Colormap ',
         el('select', { dataset: { uid: layer.uid, ctl: 'colormap' } },
@@ -691,7 +694,7 @@ function writeHash() {
   const layers = viewer.layers.filter((l) => l.file).map((l) => {
     // encodeURIComponent leaves '~' alone: escape it, it separates the fields
     const parts = [encodeURIComponent(l.file.path).replace(/~/g, '%7E'), Number(l.opacity.toFixed(2))];
-    if (l.kind === 'volume' && l.colormap !== 'labels') parts.push(l.colormap);
+    if (l.kind !== 'mesh' && l.colormap !== 'labels') parts.push(l.colormap);
     else parts.push('');
     if (l.nFrames > 1 && l.frame) parts.push(l.frame);
     return parts.join('~').replace(/~+$/, '');
@@ -745,7 +748,7 @@ async function restore(saved) {
       if (!(await allowed([file]))) continue;
       const options = {};
       if (Number.isFinite(spec.opacity)) options.opacity = spec.opacity;
-      if (spec.colormap && file.kind === 'volume') options.colormap = spec.colormap;
+      if (spec.colormap && file.kind !== 'mesh') options.colormap = spec.colormap;
       await show([file], options);
       const layer = state.viewer.layers.find((l) => l.file && l.file.path === file.path);
       if (layer && spec.frame && layer.nFrames > spec.frame) state.viewer.setFrame(layer, spec.frame);
